@@ -1,0 +1,682 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+import '../../controllers/presenter.dart';
+import '../../data/song_import.dart';
+import '../../core/cockpit.dart';
+import '../../core/fonts.dart';
+import '../../data/models.dart';
+import '../../services/file_chooser.dart';
+import '../../services/media_store.dart';
+import '../../services/presentation_import.dart';
+import '../../services/verse_listener.dart';
+import '../../services/song_follower.dart';
+import '../../widgets/cockpit_widgets.dart';
+import '../../widgets/motion.dart';
+import 'bible_panel.dart';
+import 'video_trim_dialog.dart';
+import 'song_editor.dart';
+
+/// Left column: the song library and the Bible (media and slides come in phase 2).
+class LibraryPanel extends StatefulWidget {
+  const LibraryPanel({super.key});
+
+  @override
+  State<LibraryPanel> createState() => _LibraryPanelState();
+}
+
+class _LibraryPanelState extends State<LibraryPanel> {
+  String _tab = 'Songs';
+  final _songQuery = TextEditingController();
+
+
+  Presenter get p => Presenter.to;
+
+  @override
+  void dispose() {
+    _songQuery.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    const tabs = {'Songs': Icons.music_note_outlined, 'Bible': Icons.menu_book_outlined, 'Media': Icons.perm_media_outlined, 'Slides': Icons.slideshow_outlined};
+    return CPanel(
+      title: 'Library',
+      trailing: switch (_tab) {
+        'Songs' => CButton('New song', icon: Icons.add_rounded, height: 30, onPressed: () => SongEditor.open(context)),
+        'Media' => CButton('Add', icon: Icons.add_photo_alternate_outlined, height: 30, tooltip: 'Add pictures and videos', onPressed: _addMedia),
+        'Slides' => CButton('Import', icon: Icons.upload_file_rounded, height: 30, tooltip: 'PowerPoint, Keynote or PDF', onPressed: _importPresentation),
+        _ => null,
+      },
+      child: Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            for (final t in tabs.entries) ...[
+              Expanded(
+                child: CButton(
+                  t.key,
+                  icon: null,
+                  height: 34,
+                  color: _tab == t.key ? (k.apple ? k.cyan : k.amber) : null,
+                  onPressed: () => setState(() => _tab = t.key),
+                ),
+              ),
+              if (t.key != 'Slides') const SizedBox(width: 6),
+            ],
+          ]),
+          const SizedBox(height: 10),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              child: switch (_tab) {
+                'Songs' => _songs(k),
+                'Bible' => _bible(k),
+                'Media' => _media(k),
+                _ => _slides(k),
+              },
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------ songs
+
+  Widget _songs(Cockpit k) => Column(key: const ValueKey('songs'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        TextField(
+          controller: _songQuery,
+          style: TextStyle(color: k.text),
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            isDense: true,
+            prefixIcon: const Icon(Icons.search_rounded, size: 20),
+            hintText: 'Search titles, authors, lyrics',
+            suffixIcon: _songQuery.text.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    onPressed: () => setState(_songQuery.clear),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: Obx(() {
+            p.version.value; // rebuild when the library changes
+            final list = p.searchSongs(_songQuery.text);
+            final showingSong = p.showing.value?.songId;
+            if (list.isEmpty) {
+              return Center(child: Text(p.songs.isEmpty ? 'No songs yet — add one with “New song”.' : 'No song matches.', style: TextStyle(color: k.muted)));
+            }
+            return ListView.separated(
+              itemCount: list.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 4),
+              itemBuilder: (_, i) {
+                final s = list[i];
+                final selected = s.id == showingSong;
+                return _Row(
+                  selected: selected,
+                  onTap: () => p.showSong(s),
+                  onDoubleTap: () => p.addToSchedule(ScheduleItem.song(s)),
+                  leading: Icon(Icons.music_note_rounded, size: 18, color: selected ? k.cyan : k.muted),
+                  title: s.title,
+                  subtitle: s.credit,
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(
+                      tooltip: 'Add to schedule',
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(Icons.playlist_add_rounded, color: k.green, size: 20),
+                      onPressed: () {
+                        p.addToSchedule(ScheduleItem.song(s));
+                        _toast('Added “${s.title}” to the schedule');
+                      },
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'More',
+                      color: k.panel,
+                      icon: Icon(Icons.more_horiz_rounded, color: k.muted, size: 20),
+                      onSelected: (v) async {
+                        if (v == 'edit') SongEditor.open(context, song: s);
+                        if (v == 'delete' && await _confirm('Delete “${s.title}” from the library?')) p.deleteSong(s);
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem(value: 'edit', child: Text('Edit song', style: TextStyle(color: k.text))),
+                        PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: k.red))),
+                      ],
+                    ),
+                  ]),
+                );
+              },
+            );
+          }),
+        ),
+        const SizedBox(height: 6),
+        Row(children: [
+          Expanded(child: Text('Click to view · double-click to add', style: AppFonts.label(k.muted, size: 10))),
+          CButton('Import', icon: Icons.download_rounded, height: 30, tooltip: 'Songs from CCLI SongSelect (.txt, .usr), OpenLyrics (.xml) or text files', onPressed: _importSongs),
+        ]),
+      ]);
+
+  Future<void> _importSongs() async {
+    try {
+      final paths = await FileChooser.pickPaths(extensions: SongImport.extensions, prompt: 'Choose song files (SongSelect .txt / .usr, OpenLyrics .xml)');
+      if (paths.isEmpty) return;
+      final (added, skipped, failed) = await p.importSongs(paths);
+      final parts = [
+        '$added song${added == 1 ? '' : 's'} added',
+        if (skipped > 0) '$skipped already in the library',
+        if (failed > 0) '$failed could not be read',
+      ];
+      _toast(parts.join(' · '));
+    } catch (e) {
+      _toast('$e');
+    }
+  }
+
+  // ------------------------------------------------------------------ Bible
+
+  Widget _bible(Cockpit k) => const Column(key: ValueKey('bible'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _ListenBar(),
+        SizedBox(height: 10),
+        Expanded(child: BiblePanel()),
+      ]);
+
+  // ------------------------------------------------------------------ media
+
+  Future<void> _addMedia() async {
+    try {
+      final paths = await FileChooser.pickPaths(
+        extensions: [...MediaStore.imageExtensions, ...MediaStore.videoExtensions],
+        prompt: 'Choose pictures or videos for the media library',
+      );
+      if (paths.isEmpty) return;
+      _toast('Copying ${paths.length} file${paths.length == 1 ? '' : 's'} into the library…');
+      final n = await p.importMedia(paths);
+      _toast('Added $n file${n == 1 ? '' : 's'} to the media library');
+    } catch (e) {
+      _toast('$e');
+    }
+  }
+
+  Widget _media(Cockpit k) => Column(key: const ValueKey('media'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(
+          child: Obx(() {
+            p.version.value;
+            final list = p.media.toList();
+            if (list.isEmpty) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text('Add pictures (JPG, PNG) and videos (MP4, MOV) with “Add”. Use them as slides or as moving backgrounds.',
+                      textAlign: TextAlign.center, style: TextStyle(color: k.muted)),
+                ),
+              );
+            }
+            return GridView.builder(
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 140, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 16 / 12),
+              itemCount: list.length,
+              itemBuilder: (_, i) {
+                final m = list[i];
+                final background = p.bgMedia.value == m.file;
+                final shown = p.showing.value?.slides ?? const <SlideData>[];
+                return _Tile(
+                  onTap: () => p.showMedia(m),
+                  onDoubleTap: () => p.addToSchedule(ScheduleItem.media(name: m.title, file: m.file, type: m.type)),
+                  selected: shown.isNotEmpty && shown.first.media == m.file,
+                  label: m.title,
+                  badge: background ? 'BG' : (m.isVideo ? _videoBadge(m.file) : null),
+                  badgeColor: background ? k.green : const Color(0xFFFF9F7A),
+                  picture: m.isVideo
+                      ? Stack(fit: StackFit.expand, children: [
+                          if (p.videoThumbs[m.file] != null)
+                            Image.file(File(MediaStore.pathOf(p.videoThumbs[m.file]!)),
+                                fit: BoxFit.cover, cacheWidth: 280, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF101418)))
+                          else
+                            const ColoredBox(color: Color(0xFF101418)),
+                          const Center(child: Icon(Icons.play_circle_outline_rounded, color: Colors.white70, size: 30)),
+                        ])
+                      : Image.file(File(MediaStore.pathOf(m.file)), fit: BoxFit.cover, cacheWidth: 280, errorBuilder: (_, __, ___) => const ColoredBox(color: Colors.black)),
+                  menu: [
+                    _MenuAction('Add to schedule', Icons.playlist_add_rounded, () => p.addToSchedule(ScheduleItem.media(name: m.title, file: m.file, type: m.type))),
+                    if (m.isVideo)
+                      _MenuAction('Trim start / end…', Icons.content_cut_rounded, () => VideoTrimDialog.open(context, m)),
+                    _MenuAction(background ? 'Stop using as background' : 'Use as background now', Icons.wallpaper_rounded,
+                        () => p.setBackgroundMedia(background ? null : m)),
+                    _MenuAction('Delete', Icons.delete_outline_rounded, () async {
+                      if (await _confirm('Delete “${m.title}” from the media library?')) p.deleteMedia(m);
+                    }, danger: true),
+                  ],
+                );
+              },
+            );
+          }),
+        ),
+        const SizedBox(height: 6),
+        Text('Click to view · double-click to add · ⋯ to use as background', textAlign: TextAlign.center, style: AppFonts.label(k.muted, size: 10)),
+      ]);
+
+  /// "VIDEO 3:42" (trimmed videos show their trimmed length, marked ✂).
+  String _videoBadge(String file) {
+    final meta = p.metaFor(file);
+    if (meta.lengthMs <= 0) return 'VIDEO';
+    final t = formatCountdown(meta.lengthMs);
+    return meta.trimmed ? '✂ $t' : t;
+  }
+
+  // ------------------------------------------------------------------ presentations
+
+  Future<void> _importPresentation() async {
+    List<String> paths;
+    try {
+      paths = await FileChooser.pickPaths(
+        extensions: [...PresentationImporter.extensions, ...MediaStore.imageExtensions],
+        prompt: 'Choose a PowerPoint, Keynote or PDF file (or several pictures to make slides)',
+      );
+    } catch (e) {
+      _toast('$e');
+      return;
+    }
+    if (paths.isEmpty || !mounted) return;
+
+    final progress = ValueNotifier<String>('Starting…');
+    final k = Cockpit.of(context);
+    showSmoothDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        backgroundColor: k.panel,
+        content: Row(children: [
+          SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: k.cyan)),
+          const SizedBox(width: 16),
+          Expanded(
+            child: ValueListenableBuilder<String>(
+              valueListenable: progress,
+              builder: (_, v, __) => Text('Importing…\n$v', style: TextStyle(color: k.text)),
+            ),
+          ),
+        ]),
+      ),
+    );
+
+    final pictures = paths.every((x) => MediaStore.typeOf(x) == 'image');
+    Presentation? result;
+    if (pictures) {
+      final first = paths.first.split(Platform.pathSeparator).last;
+      result = await p.importPicturesAsSlides(paths, paths.length == 1 ? first : 'Pictures (${paths.length})');
+    } else {
+      result = await p.importPresentation(paths.first, progress: (m) => progress.value = m);
+    }
+    if (mounted) Navigator.of(context, rootNavigator: true).pop();
+    Future<void>.delayed(const Duration(seconds: 1), progress.dispose);
+    if (result != null) _toast('Imported “${result.title}” — ${result.pages.length} slides');
+  }
+
+  Widget _slides(Cockpit k) => Column(key: const ValueKey('slides'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(
+          child: Obx(() {
+            p.version.value;
+            final list = p.presentations.toList();
+            if (list.isEmpty) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(
+                      'Import PowerPoint (.pptx), Keynote or PDF files — announcements, sermon slides, notices. '
+                      'Each page becomes a slide that looks exactly like the original.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: k.muted)),
+                ),
+              );
+            }
+            return ListView.separated(
+              itemCount: list.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 6),
+              itemBuilder: (_, i) {
+                final pr = list[i];
+                return SizedBox(
+                  height: 70,
+                  child: _Tile(
+                    horizontal: true,
+                    onTap: () => p.showPresentation(pr),
+                    onDoubleTap: () => p.addToSchedule(ScheduleItem.presentation(name: pr.title, pages: pr.pages)),
+                    selected: p.showing.value?.kind == ScheduleKind.presentation && p.showing.value?.title == pr.title,
+                    label: pr.title,
+                    sublabel: '${pr.pages.length} slides · ${pr.source}',
+                    picture: Image.file(File(MediaStore.pathOf(pr.pages.first)),
+                        fit: BoxFit.cover, cacheWidth: 240, errorBuilder: (_, __, ___) => const ColoredBox(color: Colors.black)),
+                    menu: [
+                      _MenuAction('Add to schedule', Icons.playlist_add_rounded, () => p.addToSchedule(ScheduleItem.presentation(name: pr.title, pages: pr.pages))),
+                      _MenuAction('Rename', Icons.edit_outlined, () => _renamePresentation(pr)),
+                      _MenuAction('Delete', Icons.delete_outline_rounded, () async {
+                        if (await _confirm('Delete “${pr.title}”?')) p.deletePresentation(pr);
+                      }, danger: true),
+                    ],
+                  ),
+                );
+              },
+            );
+          }),
+        ),
+        const SizedBox(height: 6),
+        Text('Click to view · double-click to add to the schedule', textAlign: TextAlign.center, style: AppFonts.label(k.muted, size: 10)),
+      ]);
+
+  Future<void> _renamePresentation(Presentation pr) async {
+    final k = Cockpit.of(context);
+    final ctl = TextEditingController(text: pr.title);
+    final name = await showSmoothDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: k.panel,
+        title: Text('Rename', style: TextStyle(color: k.text)),
+        content: TextField(controller: ctl, autofocus: true, style: TextStyle(color: k.text), onSubmitted: (v) => Navigator.pop(ctx, v)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('OK')),
+        ],
+      ),
+    );
+    ctl.dispose();
+    if (name == null || name.trim().isEmpty) return;
+    await PresentationImporter.rename(pr, name.trim());
+    await p.refreshMedia();
+  }
+
+  // ------------------------------------------------------------------ helpers
+
+  void _toast(String m) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(m), duration: const Duration(seconds: 2)));
+
+  Future<bool> _confirm(String q) async {
+    final k = Cockpit.of(context);
+    final ok = await showSmoothDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: k.panel,
+        content: Text(q, style: TextStyle(color: k.text)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Delete', style: TextStyle(color: k.red))),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+}
+
+/// A list row that lights up under the mouse.
+class _Row extends StatefulWidget {
+  const _Row({required this.title, this.subtitle, this.leading, this.trailing, this.onTap, this.onDoubleTap, this.selected = false, this.maxLines = 1});
+
+  final String title;
+  final String? subtitle;
+  final Widget? leading;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  final VoidCallback? onDoubleTap;
+  final bool selected;
+  final int maxLines;
+
+  @override
+  State<_Row> createState() => _RowState();
+}
+
+class _RowState extends State<_Row> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final w = widget;
+    final bg = w.selected ? k.cyan.withValues(alpha: 0.14) : (_hover ? k.bezel : Colors.transparent);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: w.onTap,
+        onDoubleTap: w.onDoubleTap,
+        child: Pressable(
+          child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(k.apple ? 9 : 7),
+            border: k.apple ? null : Border.all(color: w.selected ? k.cyan : k.line),
+          ),
+          child: Row(children: [
+            if (w.leading != null) ...[w.leading!, const SizedBox(width: 10)],
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(w.title, maxLines: w.maxLines, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontSize: 14, fontWeight: FontWeight.w500)),
+                if (w.subtitle != null && w.subtitle!.isNotEmpty)
+                  Text(w.subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 12)),
+              ]),
+            ),
+            if (w.trailing != null) w.trailing!,
+          ]),
+        ),
+      ),
+      ),
+    );
+  }
+}
+
+class _MenuAction {
+  const _MenuAction(this.label, this.icon, this.run, {this.danger = false});
+
+  final String label;
+  final IconData icon;
+  final VoidCallback run;
+  final bool danger;
+}
+
+/// A picture tile (media grid) or row (presentations) with a ⋯ menu.
+class _Tile extends StatefulWidget {
+  const _Tile({
+    required this.label,
+    required this.picture,
+    required this.menu,
+    this.sublabel,
+    this.badge,
+    this.badgeColor,
+    this.onTap,
+    this.onDoubleTap,
+    this.selected = false,
+    this.horizontal = false,
+  });
+
+  final String label;
+  final String? sublabel;
+  final Widget picture;
+  final List<_MenuAction> menu;
+  final String? badge;
+  final Color? badgeColor;
+  final VoidCallback? onTap;
+  final VoidCallback? onDoubleTap;
+  final bool selected;
+  final bool horizontal;
+
+  @override
+  State<_Tile> createState() => _TileState();
+}
+
+class _TileState extends State<_Tile> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final w = widget;
+    final menu = PopupMenuButton<int>(
+      tooltip: 'More',
+      color: k.panel,
+      padding: EdgeInsets.zero,
+      icon: Icon(Icons.more_horiz_rounded, size: 18, color: w.horizontal ? k.muted : Colors.white),
+      onSelected: (i) => w.menu[i].run(),
+      itemBuilder: (_) => [
+        for (var i = 0; i < w.menu.length; i++)
+          PopupMenuItem(
+            value: i,
+            child: Row(children: [
+              Icon(w.menu[i].icon, size: 18, color: w.menu[i].danger ? k.red : k.muted),
+              const SizedBox(width: 10),
+              Text(w.menu[i].label, style: TextStyle(color: w.menu[i].danger ? k.red : k.text)),
+            ]),
+          ),
+      ],
+    );
+    final border = w.selected ? k.cyan : (_hover ? k.muted : (k.apple ? Colors.transparent : k.line));
+
+    final Widget content;
+    if (w.horizontal) {
+      content = Row(children: [
+        AspectRatio(aspectRatio: 16 / 9, child: ClipRRect(borderRadius: BorderRadius.circular(6), child: w.picture)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+            Text(w.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontSize: 14, fontWeight: FontWeight.w600)),
+            if (w.sublabel != null) Text(w.sublabel!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 12)),
+          ]),
+        ),
+        menu,
+      ]);
+    } else {
+      content = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(
+          child: Stack(fit: StackFit.expand, children: [
+            ClipRRect(borderRadius: BorderRadius.circular(6), child: w.picture),
+            if (w.badge != null)
+              Positioned(
+                left: 4,
+                top: 4,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  decoration: BoxDecoration(color: w.badgeColor ?? k.cyan, borderRadius: BorderRadius.circular(4)),
+                  child: Text(w.badge!, style: const TextStyle(color: Color(0xFF0A0E13), fontSize: 9, fontWeight: FontWeight.w800)),
+                ),
+              ),
+            Positioned(right: 0, top: 0, child: AnimatedOpacity(opacity: _hover ? 1 : 0, duration: const Duration(milliseconds: 150), child: menu)),
+          ]),
+        ),
+        const SizedBox(height: 4),
+        Text(w.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontSize: 12)),
+      ]);
+    }
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: w.onTap,
+        onDoubleTap: w.onDoubleTap,
+        child: Pressable(
+          child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            color: w.selected ? k.cyan.withValues(alpha: 0.12) : (_hover ? k.bezel : Colors.transparent),
+            borderRadius: BorderRadius.circular(k.apple ? 10 : 8),
+            border: Border.all(color: border),
+          ),
+          child: content,
+        ),
+      ),
+      ),
+    );
+  }
+}
+
+class _ListenBar extends StatelessWidget {
+  const _ListenBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final l = VerseListener.to;
+    final f = SongFollower.to;
+    final p = Presenter.to;
+    return Obx(() {
+      final on = l.listening.value;
+      return AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: on ? k.red.withValues(alpha: 0.08) : k.bezel,
+          borderRadius: BorderRadius.circular(k.apple ? 10 : 8),
+          border: Border.all(color: on ? k.red : (k.apple ? Colors.transparent : k.line)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            CButton(
+              on ? 'Listening' : 'Listen',
+              icon: on ? Icons.mic_rounded : Icons.mic_none_rounded,
+              color: on ? k.red : null,
+              height: 32,
+              tooltip: 'Suggest the verses the preacher mentions or reads',
+              onPressed: l.toggle,
+            ),
+            const Spacer(),
+            Tooltip(
+              message: 'Show each suggestion in the slides straight away (never live)',
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text('Auto-preview', style: TextStyle(color: k.muted, fontSize: 12)),
+                Transform.scale(scale: 0.8, child: Switch(value: l.autoPreview.value, onChanged: (v) => l.autoPreview.value = v)),
+              ]),
+            ),
+          ]),
+          Row(children: [
+            Tooltip(
+              message: 'Scripture follows the sermon: each verse the preacher gives goes straight to the screen',
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Transform.scale(scale: 0.8, child: Switch(value: l.autoLive.value, activeColor: k.red, onChanged: (v) => l.autoLive.value = v)),
+                Text('Verses go live', style: TextStyle(color: l.autoLive.value ? k.red : k.muted, fontSize: 12)),
+              ]),
+            ),
+            const Spacer(),
+            Tooltip(
+              message: 'Lyrics follow the singing: the live song moves to the slide being sung',
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(f.on.value && f.following.value.isNotEmpty ? 'Following · ${f.following.value}' : 'Follow singing', style: TextStyle(color: f.on.value ? k.green : k.muted, fontSize: 12)),
+                Transform.scale(scale: 0.8, child: Switch(value: f.on.value, onChanged: (v) => f.on.value = v)),
+              ]),
+            ),
+          ]),
+          if (l.error.value != null)
+            Padding(padding: const EdgeInsets.only(top: 6), child: Text(l.error.value!, style: TextStyle(color: k.red, fontSize: 12))),
+          if (on && l.heard.value.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('… ${l.heard.value}',
+                  maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 12, fontStyle: FontStyle.italic)),
+            ),
+          if (l.suggestions.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final v in l.suggestions)
+                Tooltip(
+                  message: v.how == 'quote' ? 'Read aloud: “${v.heard}”' : 'Heard: “${v.heard}”',
+                  child: ActionChip(
+                    avatar: Icon(v.how == 'quote' ? Icons.format_quote_rounded : Icons.record_voice_over_outlined, size: 16, color: k.green),
+                    label: Text(v.ref.label),
+                    onPressed: () {
+                      p.showPassage(v.ref);
+                    },
+                  ),
+                ),
+              ActionChip(label: const Text('Clear'), onPressed: l.clear),
+            ]),
+          ],
+        ]),
+      );
+    });
+  }
+}

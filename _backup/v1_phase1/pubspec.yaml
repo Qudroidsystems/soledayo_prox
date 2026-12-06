@@ -1,0 +1,65 @@
+name: soledayo_prox
+description: SOLEDAYO ProX — church presentation software (songs, Bible, media, multi-screen output). Developed by Qudroid Systems for THE EXPRESSION CHURCH.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '^3.10.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  get: ^4.6.6
+  get_storage: ^2.1.1
+
+  # Added by tool/setup.sh with `flutter pub add` (latest compatible versions):
+  #   window_manager, screen_retriever   – output windows on the projector / TV
+  #   wakelock_plus                      – keep screens awake
+  #   google_fonts                       – fonts for slides
+  #   file_picker, path_provider         – importing songs, Bibles, media
+  #   sqflite, sqflite_common_ffi        – the library database
+
+  cupertino_icons: ^1.0.6
+  window_manager: ^0.5.2
+  screen_retriever: ^0.2.2
+  wakelock_plus: ^1.6.1
+  google_fonts: ^8.2.1
+  file_picker: ^13.4.1
+  path_provider: ^2.1.6
+  sqflite: ^2.4.2+1
+  sqflite_common_ffi: ^2.4.0+3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.2
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/logos/
+    - assets/images/
+    - assets/bible/
+
+  fonts:
+    - family: Poppins
+      fonts:
+        - asset: assets/fonts/Poppins-Light.ttf
+          weight: 300
+        - asset: assets/fonts/Poppins-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Poppins-Italic.ttf
+          style: italic
+        - asset: assets/fonts/Poppins-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Poppins-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Poppins-Bold.ttf
+          weight: 700
+    - family: Coolvetica
+      fonts:
+        - asset: assets/fonts/coolvetica_regular.otf
+        - asset: assets/fonts/coolvetica_regular_italic.otf
+          style: italic

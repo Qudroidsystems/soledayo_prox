@@ -1,0 +1,612 @@
+import 'dart:convert';
+
+/// One part of a song: "Verse 1", "Chorus", "Bridge"…
+class SongSection {
+  const SongSection({required this.label, required this.text});
+
+  final String label;
+  final String text;
+
+  List<String> get lines => text.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+
+  /// Short code used in arrangements and on the phone: V1, C, B, P…
+  String get code => SongSection.codeFor(label);
+
+  static String codeFor(String label) {
+    final l = label.trim().toLowerCase();
+    final digits = RegExp(r'\d+').firstMatch(l)?.group(0) ?? '';
+    if (l.startsWith('pre')) return 'P$digits';
+    if (l.startsWith('verse')) return 'V$digits';
+    if (l.startsWith('chorus') || l.startsWith('refrain')) return 'C$digits';
+    if (l.startsWith('bridge')) return 'B$digits';
+    if (l.startsWith('tag') || l.startsWith('ending') || l.startsWith('outro')) return 'E$digits';
+    return l.isEmpty ? '?' : l[0].toUpperCase() + digits;
+  }
+
+  Map<String, dynamic> toJson() => {'label': label, 'text': text};
+  factory SongSection.fromJson(Map<String, dynamic> j) => SongSection(label: j['label'] as String? ?? '', text: j['text'] as String? ?? '');
+}
+
+/// A song in the library.
+class Song {
+  const Song({
+    this.id,
+    required this.title,
+    this.author = '',
+    this.year = '',
+    this.copyright = '',
+    this.sections = const [],
+    this.arrangement = const [],
+  });
+
+  final int? id;
+  final String title;
+  final String author;
+  final String year;
+  final String copyright;
+  final List<SongSection> sections;
+
+  /// Section labels in the order they are sung. Empty = the default order (chorus after each verse).
+  final List<String> arrangement;
+
+  Song copyWith({int? id, String? title, String? author, String? year, String? copyright, List<SongSection>? sections, List<String>? arrangement}) => Song(
+        id: id ?? this.id,
+        title: title ?? this.title,
+        author: author ?? this.author,
+        year: year ?? this.year,
+        copyright: copyright ?? this.copyright,
+        sections: sections ?? this.sections,
+        arrangement: arrangement ?? this.arrangement,
+      );
+
+  /// "John Newton · 1779"
+  String get credit => [author, year].where((s) => s.trim().isNotEmpty).join(' · ');
+
+  /// Lyrics as typed in the editor:
+  ///   [Verse 1]
+  ///   Amazing grace! How sweet the sound
+  ///   …
+  String get lyricsText => sections.map((s) => '[${s.label}]\n${s.text.trim()}').join('\n\n');
+
+  /// Turns editor text into sections. Lines in [brackets] start a new section; text before the
+  /// first bracket (or a song with no brackets) becomes "Verse 1", "Verse 2"… split on blank lines.
+  static List<SongSection> parseLyrics(String raw) {
+    final out = <SongSection>[];
+    final header = RegExp(r'^\s*\[(.+?)\]\s*$');
+    String? label;
+    final buf = <String>[];
+    var autoVerse = 0;
+
+    void flush() {
+      final text = buf.join('\n').trim();
+      buf.clear();
+      if (text.isEmpty) return;
+      final current = label; // a local copy, so Dart knows it is not null below
+      if (current == null) {
+        // No header: split on blank lines into verses.
+        for (final block in text.split(RegExp(r'\n\s*\n'))) {
+          if (block.trim().isEmpty) continue;
+          autoVerse++;
+          out.add(SongSection(label: 'Verse $autoVerse', text: block.trim()));
+        }
+      } else {
+        out.add(SongSection(label: current, text: text));
+      }
+    }
+
+    for (final line in raw.replaceAll('\r\n', '\n').split('\n')) {
+      final m = header.firstMatch(line);
+      if (m != null) {
+        flush();
+        label = m.group(1)!.trim();
+      } else {
+        buf.add(line);
+      }
+    }
+    flush();
+    return out;
+  }
+
+  /// The order sections are shown in.
+  List<SongSection> get ordered {
+    if (arrangement.isNotEmpty) {
+      final list = <SongSection>[];
+      for (final a in arrangement) {
+        final s = _find(a);
+        if (s != null) list.add(s);
+      }
+      if (list.isNotEmpty) return list;
+    }
+    final chorus = sections.where((s) => s.code.startsWith('C')).toList();
+    final hasVerses = sections.any((s) => s.code.startsWith('V'));
+    if (chorus.length != 1 || !hasVerses) return sections;
+    // Classic hymn: the chorus after every verse.
+    final list = <SongSection>[];
+    for (final s in sections) {
+      if (s == chorus.first) continue;
+      list.add(s);
+      if (s.code.startsWith('V')) list.add(chorus.first);
+    }
+    return list;
+  }
+
+  SongSection? _find(String labelOrCode) {
+    final t = labelOrCode.trim().toLowerCase();
+    for (final s in sections) {
+      if (s.label.toLowerCase() == t || s.code.toLowerCase() == t) return s;
+    }
+    return null;
+  }
+
+  /// Arrangement as codes, for the editor: "V1 C V2 C".
+  String get arrangementCodes => arrangement.map(SongSection.codeFor).join(' ');
+
+  /// Reads "V1 C V2 C" back into section labels (unknown codes are dropped).
+  List<String> parseArrangement(String codes) {
+    final list = <String>[];
+    for (final t in codes.split(RegExp(r'[\s,]+'))) {
+      if (t.isEmpty) continue;
+      final s = _find(t);
+      if (s != null) list.add(s.label);
+    }
+    return list;
+  }
+
+  /// The slides for this song. A section longer than [maxLines] is split into even slides.
+  List<SlideData> slides({int maxLines = 4}) {
+    final list = <SlideData>[];
+    final footer = [title, author, copyright].where((s) => s.trim().isNotEmpty).join(' · ');
+    for (final s in ordered) {
+      final lines = s.lines;
+      if (lines.isEmpty) continue;
+      final parts = (lines.length / maxLines).ceil();
+      final per = (lines.length / parts).ceil();
+      for (var i = 0; i < lines.length; i += per) {
+        final end = (i + per).clamp(0, lines.length);
+        list.add(SlideData(group: s.label, text: lines.sublist(i, end).join('\n'), footer: footer));
+      }
+    }
+    return list;
+  }
+
+  Map<String, Object?> toRow() => {
+        'title': title,
+        'author': author,
+        'year': year,
+        'copyright': copyright,
+        'lyrics': jsonEncode(sections.map((s) => s.toJson()).toList()),
+        'arrangement': jsonEncode(arrangement),
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      };
+
+  factory Song.fromRow(Map<String, Object?> r) {
+    List<dynamic> list(Object? v) {
+      try {
+        return (jsonDecode(v as String? ?? '[]') as List?) ?? const [];
+      } catch (_) {
+        return const [];
+      }
+    }
+
+    return Song(
+      id: r['id'] as int?,
+      title: r['title'] as String? ?? '',
+      author: r['author'] as String? ?? '',
+      year: r['year'] as String? ?? '',
+      copyright: r['copyright'] as String? ?? '',
+      sections: list(r['lyrics']).map((e) => SongSection.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
+      arrangement: list(r['arrangement']).map((e) => e.toString()).toList(),
+    );
+  }
+}
+
+/// One slide: what goes on the screen.
+class SlideData {
+  const SlideData({required this.group, required this.text, this.footer = '', this.media = '', this.mediaType = ''});
+
+  /// "Verse 1", "Chorus", "John 3:16", "Slide 3", "Welcome video"…
+  final String group;
+  final String text;
+
+  /// Small credit line at the bottom: song title · author, or the Bible reference.
+  final String footer;
+
+  /// A picture or video filling the screen (file name in the media folder, or "pres_…/page-001.png").
+  final String media;
+
+  /// 'image' | 'video' | '' (words only).
+  final String mediaType;
+
+  bool get isVideo => mediaType == 'video';
+  bool get hasMedia => media.isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+        'group': group,
+        'text': text,
+        'footer': footer,
+        if (media.isNotEmpty) 'media': media,
+        if (mediaType.isNotEmpty) 'mediaType': mediaType,
+      };
+
+  factory SlideData.fromJson(Map<String, dynamic> j) => SlideData(
+        group: j['group'] as String? ?? '',
+        text: j['text'] as String? ?? '',
+        footer: j['footer'] as String? ?? '',
+        media: j['media'] as String? ?? '',
+        mediaType: j['mediaType'] as String? ?? '',
+      );
+}
+
+enum ScheduleKind {
+  song('SONG'),
+  scripture('BIBLE'),
+  media('MEDIA'),
+  presentation('SLIDES');
+
+  const ScheduleKind(this.tag);
+  final String tag;
+}
+
+/// An item in the service schedule.
+class ScheduleItem {
+  ScheduleItem({required this.id, required this.kind, required this.title, this.subtitle = '', this.songId, this.slides = const [], this.themeId});
+
+  final String id;
+  final ScheduleKind kind;
+  final String title;
+  final String subtitle;
+
+  /// For songs: the library song (its slides come from the library, so edits show at once).
+  final int? songId;
+
+  /// For scriptures, media and presentations: the slides themselves.
+  final List<SlideData> slides;
+
+  /// A theme chosen for this item only (null = the default theme for its kind).
+  final int? themeId;
+
+  static int _n = 0;
+  static String newId() => '${DateTime.now().microsecondsSinceEpoch}-${_n++}';
+
+  ScheduleItem copyWith({String? id, String? title, String? subtitle, int? songId, List<SlideData>? slides, int? themeId, bool clearTheme = false}) =>
+      ScheduleItem(
+        id: id ?? this.id,
+        kind: kind,
+        title: title ?? this.title,
+        subtitle: subtitle ?? this.subtitle,
+        songId: songId ?? this.songId,
+        slides: slides ?? this.slides,
+        themeId: clearTheme ? null : (themeId ?? this.themeId),
+      );
+
+  factory ScheduleItem.scripture(String reference, List<SlideData> slides) =>
+      ScheduleItem(id: newId(), kind: ScheduleKind.scripture, title: reference, subtitle: 'KJV · ${slides.length} slide${slides.length == 1 ? '' : 's'}', slides: slides);
+
+  factory ScheduleItem.song(Song s) =>
+      ScheduleItem(id: newId(), kind: ScheduleKind.song, title: s.title, subtitle: s.credit, songId: s.id);
+
+  /// One picture or video.
+  factory ScheduleItem.media({required String name, required String file, required String type}) => ScheduleItem(
+        id: newId(),
+        kind: ScheduleKind.media,
+        title: name,
+        subtitle: type == 'video' ? 'Video' : 'Picture',
+        slides: [SlideData(group: name, text: '', media: file, mediaType: type)],
+      );
+
+  /// An imported PowerPoint / PDF: one picture per page.
+  factory ScheduleItem.presentation({required String name, required List<String> pages}) => ScheduleItem(
+        id: newId(),
+        kind: ScheduleKind.presentation,
+        title: name,
+        subtitle: '${pages.length} slide${pages.length == 1 ? '' : 's'}',
+        slides: [for (var i = 0; i < pages.length; i++) SlideData(group: 'Slide ${i + 1}', text: '', media: pages[i], mediaType: 'image')],
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'kind': kind.name,
+        'title': title,
+        'subtitle': subtitle,
+        'songId': songId,
+        'slides': slides.map((s) => s.toJson()).toList(),
+        'themeId': themeId,
+      };
+
+  factory ScheduleItem.fromJson(Map<String, dynamic> j) => ScheduleItem(
+        id: j['id'] as String? ?? newId(),
+        kind: ScheduleKind.values.firstWhere((k) => k.name == j['kind'], orElse: () => ScheduleKind.song),
+        title: j['title'] as String? ?? '',
+        subtitle: j['subtitle'] as String? ?? '',
+        songId: (j['songId'] as num?)?.toInt(),
+        slides: ((j['slides'] as List?) ?? const []).map((e) => SlideData.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
+        themeId: (j['themeId'] as num?)?.toInt(),
+      );
+}
+
+/// Everything an output screen needs to draw. Sent from the operator to every output window.
+class LiveState {
+  const LiveState({
+    this.text = '',
+    this.footer = '',
+    this.group = '',
+    this.clearText = false,
+    this.clearBackground = false,
+    this.logo = false,
+    this.black = false,
+    this.theme = const {},
+    this.kind = 'song',
+    this.media = '',
+    this.mediaType = '',
+    this.bgMedia = '',
+    this.bgMediaType = '',
+    this.videoPlaying = false,
+    this.videoAnchorMs = 0,
+    this.videoPosMs = 0,
+    this.videoLoop = false,
+    this.videoVolume = 100,
+    this.videoStartMs = 0,
+    this.videoEndMs = 0,
+    this.videoLengthMs = 0,
+    this.timerSource = '',
+    this.timerLabel = '',
+    this.timerNext = '',
+    this.timerRunning = false,
+    this.timerEndMs = 0,
+    this.timerRemainingMs = 0,
+    this.timerWarnMs = 120000,
+    this.timerDangerMs = 30000,
+    this.timerOnMain = false,
+    this.transition = 'fade',
+    this.transitionMs = 300,
+    this.itemTitle = '',
+    this.nextText = '',
+    this.nextGroup = '',
+    this.stageMessage = '',
+  });
+
+  final String text;
+  final String footer;
+  final String group;
+  final bool clearText;
+  final bool clearBackground;
+  final bool logo;
+  final bool black;
+
+  /// The slide theme (SlideTheme.toJson()).
+  final Map<String, dynamic> theme;
+
+  /// 'song' | 'scripture' | 'media' | 'presentation'.
+  final String kind;
+
+  /// Picture / video filling the screen (in front of the background).
+  final String media;
+  final String mediaType;
+
+  /// Background layer chosen by the operator (overrides the theme's background).
+  final String bgMedia;
+  final String bgMediaType;
+
+  /// Video on the slide: playing since [videoAnchorMs] (wall clock of position 0), or paused at [videoPosMs].
+  final bool videoPlaying;
+  final int videoAnchorMs;
+  final int videoPosMs;
+
+  /// Start the video again when it ends.
+  final bool videoLoop;
+
+  /// 0–100 on the main output.
+  final int videoVolume;
+
+  /// The part of the file that plays (trimmed start / end; end 0 = to the end), and how long that is.
+  final int videoStartMs;
+  final int videoEndMs;
+  final int videoLengthMs;
+
+  /// Where the video is now, within its trimmed part.
+  int videoElapsedMs([int? nowMs]) {
+    var e = videoPlaying ? (nowMs ?? DateTime.now().millisecondsSinceEpoch) - videoAnchorMs : videoPosMs;
+    if (videoLoop && videoLengthMs > 0) e %= videoLengthMs;
+    if (videoLengthMs > 0 && e > videoLengthMs) e = videoLengthMs;
+    return e < 0 ? 0 : e;
+  }
+
+  /// Countdown for the stage display (and, if [timerOnMain], the main screen):
+  /// '' = none, 'x' = followed from SOLEDAYO X, 'prox' = ProX's own countdown.
+  final String timerSource;
+  final String timerLabel; // "Sermon", "Service starts in"
+  final String timerNext; // next segment in SOLEDAYO X
+  final bool timerRunning;
+
+  /// When running: the wall-clock moment it reaches 0:00. When paused: [timerRemainingMs].
+  final int timerEndMs;
+  final int timerRemainingMs;
+  final int timerWarnMs;
+  final int timerDangerMs;
+  final bool timerOnMain;
+
+  bool get hasTimer => timerSource.isNotEmpty;
+
+  /// How one slide gives way to the next: cut | fade | slide | zoom, and how long it takes.
+  final String transition;
+  final int transitionMs;
+
+  /// Milliseconds left now (negative = over time).
+  int timerLeftMs([int? nowMs]) => timerRunning ? timerEndMs - (nowMs ?? DateTime.now().millisecondsSinceEpoch) : timerRemainingMs;
+
+  /// For the stage display: the schedule item, the slide after this one, and the operator's message.
+  final String itemTitle;
+  final String nextText;
+  final String nextGroup;
+  final String stageMessage;
+
+  bool get showsText => !black && !logo && !clearText && text.trim().isNotEmpty;
+
+  bool get hasMedia => media.isNotEmpty;
+  bool get isVideo => mediaType == 'video';
+
+  LiveState copyWith({
+    String? text,
+    String? footer,
+    String? group,
+    bool? clearText,
+    bool? clearBackground,
+    bool? logo,
+    bool? black,
+    Map<String, dynamic>? theme,
+    String? kind,
+    String? media,
+    String? mediaType,
+    String? bgMedia,
+    String? bgMediaType,
+    bool? videoPlaying,
+    int? videoAnchorMs,
+    int? videoPosMs,
+    bool? videoLoop,
+    int? videoVolume,
+    int? videoStartMs,
+    int? videoEndMs,
+    int? videoLengthMs,
+    String? timerSource,
+    String? timerLabel,
+    String? timerNext,
+    bool? timerRunning,
+    int? timerEndMs,
+    int? timerRemainingMs,
+    int? timerWarnMs,
+    int? timerDangerMs,
+    bool? timerOnMain,
+    String? transition,
+    int? transitionMs,
+    String? itemTitle,
+    String? nextText,
+    String? nextGroup,
+    String? stageMessage,
+  }) =>
+      LiveState(
+        text: text ?? this.text,
+        footer: footer ?? this.footer,
+        group: group ?? this.group,
+        clearText: clearText ?? this.clearText,
+        clearBackground: clearBackground ?? this.clearBackground,
+        logo: logo ?? this.logo,
+        black: black ?? this.black,
+        theme: theme ?? this.theme,
+        kind: kind ?? this.kind,
+        media: media ?? this.media,
+        mediaType: mediaType ?? this.mediaType,
+        bgMedia: bgMedia ?? this.bgMedia,
+        bgMediaType: bgMediaType ?? this.bgMediaType,
+        videoPlaying: videoPlaying ?? this.videoPlaying,
+        videoAnchorMs: videoAnchorMs ?? this.videoAnchorMs,
+        videoPosMs: videoPosMs ?? this.videoPosMs,
+        videoLoop: videoLoop ?? this.videoLoop,
+        videoVolume: videoVolume ?? this.videoVolume,
+        videoStartMs: videoStartMs ?? this.videoStartMs,
+        videoEndMs: videoEndMs ?? this.videoEndMs,
+        videoLengthMs: videoLengthMs ?? this.videoLengthMs,
+        timerSource: timerSource ?? this.timerSource,
+        timerLabel: timerLabel ?? this.timerLabel,
+        timerNext: timerNext ?? this.timerNext,
+        timerRunning: timerRunning ?? this.timerRunning,
+        timerEndMs: timerEndMs ?? this.timerEndMs,
+        timerRemainingMs: timerRemainingMs ?? this.timerRemainingMs,
+        timerWarnMs: timerWarnMs ?? this.timerWarnMs,
+        timerDangerMs: timerDangerMs ?? this.timerDangerMs,
+        timerOnMain: timerOnMain ?? this.timerOnMain,
+        transition: transition ?? this.transition,
+        transitionMs: transitionMs ?? this.transitionMs,
+        itemTitle: itemTitle ?? this.itemTitle,
+        nextText: nextText ?? this.nextText,
+        nextGroup: nextGroup ?? this.nextGroup,
+        stageMessage: stageMessage ?? this.stageMessage,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'text': text,
+        'footer': footer,
+        'group': group,
+        'clearText': clearText,
+        'clearBackground': clearBackground,
+        'logo': logo,
+        'black': black,
+        'theme': theme,
+        'kind': kind,
+        'media': media,
+        'mediaType': mediaType,
+        'bgMedia': bgMedia,
+        'bgMediaType': bgMediaType,
+        'videoPlaying': videoPlaying,
+        'videoAnchorMs': videoAnchorMs,
+        'videoPosMs': videoPosMs,
+        'videoLoop': videoLoop,
+        'videoVolume': videoVolume,
+        'videoStartMs': videoStartMs,
+        'videoEndMs': videoEndMs,
+        'videoLengthMs': videoLengthMs,
+        'timerSource': timerSource,
+        'timerLabel': timerLabel,
+        'timerNext': timerNext,
+        'timerRunning': timerRunning,
+        'timerEndMs': timerEndMs,
+        'timerRemainingMs': timerRemainingMs,
+        'timerWarnMs': timerWarnMs,
+        'timerDangerMs': timerDangerMs,
+        'timerOnMain': timerOnMain,
+        'transition': transition,
+        'transitionMs': transitionMs,
+        'itemTitle': itemTitle,
+        'nextText': nextText,
+        'nextGroup': nextGroup,
+        'stageMessage': stageMessage,
+      };
+
+  factory LiveState.fromJson(Map<String, dynamic> j) => LiveState(
+        text: j['text'] as String? ?? '',
+        footer: j['footer'] as String? ?? '',
+        group: j['group'] as String? ?? '',
+        clearText: j['clearText'] == true,
+        clearBackground: j['clearBackground'] == true,
+        logo: j['logo'] == true,
+        black: j['black'] == true,
+        theme: j['theme'] is Map ? Map<String, dynamic>.from(j['theme'] as Map) : const {},
+        kind: j['kind'] as String? ?? 'song',
+        media: j['media'] as String? ?? '',
+        mediaType: j['mediaType'] as String? ?? '',
+        bgMedia: j['bgMedia'] as String? ?? '',
+        bgMediaType: j['bgMediaType'] as String? ?? '',
+        videoPlaying: j['videoPlaying'] == true,
+        videoAnchorMs: (j['videoAnchorMs'] as num?)?.toInt() ?? 0,
+        videoPosMs: (j['videoPosMs'] as num?)?.toInt() ?? 0,
+        videoLoop: j['videoLoop'] == true,
+        videoVolume: (j['videoVolume'] as num?)?.toInt() ?? 100,
+        videoStartMs: (j['videoStartMs'] as num?)?.toInt() ?? 0,
+        videoEndMs: (j['videoEndMs'] as num?)?.toInt() ?? 0,
+        videoLengthMs: (j['videoLengthMs'] as num?)?.toInt() ?? 0,
+        timerSource: j['timerSource'] as String? ?? '',
+        timerLabel: j['timerLabel'] as String? ?? '',
+        timerNext: j['timerNext'] as String? ?? '',
+        timerRunning: j['timerRunning'] == true,
+        timerEndMs: (j['timerEndMs'] as num?)?.toInt() ?? 0,
+        timerRemainingMs: (j['timerRemainingMs'] as num?)?.toInt() ?? 0,
+        timerWarnMs: (j['timerWarnMs'] as num?)?.toInt() ?? 120000,
+        timerDangerMs: (j['timerDangerMs'] as num?)?.toInt() ?? 30000,
+        timerOnMain: j['timerOnMain'] == true,
+        transition: j['transition'] as String? ?? 'fade',
+        transitionMs: (j['transitionMs'] as num?)?.toInt() ?? 300,
+        itemTitle: j['itemTitle'] as String? ?? '',
+        nextText: j['nextText'] as String? ?? '',
+        nextGroup: j['nextGroup'] as String? ?? '',
+        stageMessage: j['stageMessage'] as String? ?? '',
+      );
+}
+
+/// "12:48", "1:02:40", "-0:35" (over time).
+String formatCountdown(int ms) {
+  final neg = ms < 0;
+  var sec = (ms.abs() / 1000).ceil();
+  if (neg) sec = (ms.abs() / 1000).floor();
+  final h = sec ~/ 3600, m = (sec % 3600) ~/ 60, s = sec % 60;
+  final body = h > 0 ? '$h:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}' : '$m:${s.toString().padLeft(2, '0')}';
+  return neg ? '-$body' : body;
+}

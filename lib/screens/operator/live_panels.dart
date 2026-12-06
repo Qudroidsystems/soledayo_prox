@@ -1,0 +1,665 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+import '../../controllers/presenter.dart';
+import '../../core/cockpit.dart';
+import '../../core/fonts.dart';
+import '../../data/models.dart';
+import '../../services/media_store.dart';
+import '../../widgets/cockpit_widgets.dart';
+import '../../widgets/motion.dart';
+import '../../widgets/motion_background.dart';
+import '../../widgets/arrival_frame.dart';
+import '../../widgets/slide_view.dart';
+import 'song_editor.dart';
+import 'name_tag_dialog.dart';
+import 'template_gallery.dart';
+import 'theme_editor.dart';
+import 'timer_dialog.dart';
+import '../../widgets/countdown_text.dart';
+
+/// Preview (what comes next) and Live (what the congregation sees), side by side.
+class PreviewLivePanes extends StatelessWidget {
+  const PreviewLivePanes({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final p = Presenter.to;
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(
+        child: CPanel(
+          title: 'Preview',
+          trailing: CTag('NEXT', color: k.cyan),
+          padding: const EdgeInsets.all(12),
+          child: AspectRatio(
+            aspectRatio: 16 / 9,
+            child: Obx(() {
+              p.version.value;
+              final pv = p.previewState;
+              return GestureDetector(
+                onTap: p.next,
+                child: ArrivalFrame(
+                  signature: '${pv.text}|${pv.media}|${pv.footer}|${pv.logo}|${pv.black}|${pv.theme.length}',
+                  color: k.cyan,
+                  child: SlideView(rounded: 6, thumbnail: true, state: pv),
+                ),
+              );
+            }),
+          ),
+        ),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: CPanel(
+          title: 'Live',
+          trailing: Obx(() {
+            p.version.value;
+            final off = p.black.value ? 'BLACK' : (p.logo.value ? 'LOGO' : (p.clearText.value ? 'CLEAR' : null));
+            return CTag(off ?? 'ON AIR', color: off == null ? k.red : k.amber);
+          }),
+          borderColor: k.red,
+          padding: const EdgeInsets.all(12),
+          child: AspectRatio(
+            aspectRatio: 16 / 9,
+            child: Obx(() {
+              p.version.value;
+              // Videos play here silently; the sound comes from the main output.
+              final live = p.liveState;
+              return Stack(fit: StackFit.expand, children: [
+                ArrivalFrame(
+                  signature: '${live.text}|${live.media}|${live.footer}|${live.logo}|${live.black}|${live.clearText}',
+                  color: k.red,
+                  child: SlideView(rounded: 6, playVideo: true, forceMute: true, state: live, onVideoDuration: p.reportVideoDuration),
+                ),
+                if (p.liveIsVideo) const Positioned(left: 8, right: 8, bottom: 6, child: _VideoBar(compact: true)),
+              ]);
+            }),
+          ),
+        ),
+      ),
+    ]);
+  }
+}
+
+/// The slides of the selected song, scripture, picture, video or presentation. Click one to put it live.
+class SlideGrid extends StatelessWidget {
+  const SlideGrid({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final p = Presenter.to;
+    return Obx(() {
+      p.version.value;
+      final item = p.showing.value;
+      final slides = p.slidesOf(item);
+      final isLiveItem = item != null && item.id == p.liveItem.value?.id;
+      final song = item?.kind == ScheduleKind.song ? p.songById(item?.songId) : null;
+      final inSchedule = p.showingIndex.value >= 0;
+      final theme = p.themeFor(item);
+      final textItem = item != null && (item.kind == ScheduleKind.song || item.kind == ScheduleKind.scripture);
+
+      return CPanel(
+        title: item == null ? 'Slides' : item.title,
+        trailing: item == null
+            ? null
+            : Row(mainAxisSize: MainAxisSize.min, children: [
+                if (song != null)
+                  Flexible(
+                    child: Text([song.credit, song.copyright].where((x) => x.isNotEmpty).join(' · '),
+                        overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 12)),
+                  ),
+                const SizedBox(width: 10),
+                if (textItem) _ThemePicker(item: item),
+                if (textItem) const SizedBox(width: 6),
+                if (!inSchedule)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: CButton('Add to schedule', icon: Icons.playlist_add_rounded, color: k.green, height: 30, onPressed: () => p.addToSchedule(item)),
+                  ),
+                if (song != null) CButton('Edit song', icon: Icons.edit_outlined, height: 30, onPressed: () => SongEditor.open(context, song: song)),
+              ]),
+        child: Expanded(
+          child: slides.isEmpty
+              ? Center(
+                  child: Text(item == null ? 'Pick a song, scripture, picture or presentation from the library or the schedule.' : 'This item has no slides.',
+                      style: TextStyle(color: k.muted)),
+                )
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      transitionBuilder: (c, a) => Motion.slide('slide', c, a),
+                      layoutBuilder: Motion.stack,
+                      child: GridView.builder(
+                        key: ValueKey('grid-${item?.id}-${theme.id}'),
+                        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 250, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 16 / 11.2),
+                        itemCount: slides.length,
+                        itemBuilder: (_, i) => Appear(
+                          delayMs: (i < 12 ? i : 12) * 18,
+                          offset: 8,
+                          child: _SlideThumb(
+                            index: i,
+                            slide: slides[i],
+                            state: LiveStateFor.slide(slides[i], theme, item?.kind ?? ScheduleKind.song),
+                            live: isLiveItem && p.liveSlide.value == i,
+                            next: isLiveItem && p.liveSlide.value + 1 == i,
+                            onTap: () => p.goLiveShowing(i),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text('Click a slide to put it live · → or space: next · ←: back · Esc: clear text · B: black · L: logo',
+                      textAlign: TextAlign.center, style: AppFonts.label(k.muted, size: 10)),
+                ]),
+        ),
+      );
+    });
+  }
+}
+
+/// "Theme: Classic ▾" for the item in the slide grid.
+class _ThemePicker extends StatelessWidget {
+  const _ThemePicker({required this.item});
+
+  final ScheduleItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final p = Presenter.to;
+    final current = p.themeFor(item);
+    return PopupMenuButton<int>(
+      tooltip: 'Theme for this item',
+      color: k.panel,
+      onSelected: (id) {
+        if (id == -1) {
+          p.setShowingTheme(null);
+        } else if (id == -2) {
+          ThemeEditor.open(context);
+        } else if (id == -3) {
+          TemplateGallery.open(context);
+        } else {
+          p.setShowingTheme(id);
+        }
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: -1,
+          child: Text('Default (${p.themeById(item.kind == ScheduleKind.scripture ? p.scriptureThemeId.value : p.songThemeId.value).name})',
+              style: TextStyle(color: k.text, fontWeight: item.themeId == null ? FontWeight.w700 : FontWeight.w400)),
+        ),
+        const PopupMenuDivider(),
+        for (final t in p.themes)
+          PopupMenuItem(
+            value: t.id ?? 0,
+            child: Row(children: [
+              Expanded(child: Text(t.name, style: TextStyle(color: k.text))),
+              if (item.themeId == t.id) Icon(Icons.check_rounded, size: 16, color: k.green),
+            ]),
+          ),
+        const PopupMenuDivider(),
+        PopupMenuItem(value: -3, child: Text('Template gallery…', style: TextStyle(color: k.cyan))),
+        PopupMenuItem(value: -2, child: Text('Edit themes…', style: TextStyle(color: k.cyan))),
+      ],
+      child: _MenuChip(label: current.name, leading: Icon(Icons.style_outlined, size: 16, color: k.muted), height: 30),
+    );
+  }
+}
+
+class _SlideThumb extends StatefulWidget {
+  const _SlideThumb({required this.index, required this.slide, required this.state, required this.live, required this.next, required this.onTap});
+
+  final int index;
+  final SlideData slide;
+  final LiveState state;
+  final bool live;
+  final bool next;
+  final VoidCallback onTap;
+
+  @override
+  State<_SlideThumb> createState() => _SlideThumbState();
+}
+
+class _SlideThumbState extends State<_SlideThumb> {
+  bool _hover = false;
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final w = widget;
+    final ring = w.live ? k.red : (w.next ? k.cyan : (_hover ? k.muted : (k.apple ? Colors.transparent : k.line)));
+    final gc = w.slide.hasMedia ? (w.slide.isVideo ? const Color(0xFFFF9F7A) : k.muted) : groupColor(k, w.slide.group);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() {
+        _hover = false;
+        _down = false;
+      }),
+      child: Listener(
+        onPointerDown: (_) => setState(() => _down = true),
+        onPointerUp: (_) => setState(() => _down = false),
+        onPointerCancel: (_) => setState(() => _down = false),
+        child: GestureDetector(
+        onTap: w.onTap,
+        child: AnimatedScale(
+          scale: _down ? 0.95 : (_hover ? 1.02 : 1),
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOut,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(k.apple ? 10 : 8),
+              border: Border.all(color: ring, width: w.live || w.next ? 3 : 1.5),
+              color: k.bezel,
+              boxShadow: w.live ? [BoxShadow(color: k.red.withValues(alpha: 0.45), blurRadius: 14)] : const [],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              AspectRatio(aspectRatio: 16 / 9, child: SlideView(animate: false, thumbnail: true, state: w.state)),
+              Expanded(
+                child: Container(
+                  color: gc,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(children: [
+                    if (w.slide.isVideo) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.movie_outlined, size: 14, color: Color(0xFF0A0E13))),
+                    Expanded(
+                      child: Text(w.slide.group,
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF0A0E13), fontSize: 12, fontWeight: FontWeight.w700)),
+                    ),
+                    if (w.live) const Text('LIVE  ', style: TextStyle(color: Color(0xFF0A0E13), fontSize: 11, fontWeight: FontWeight.w800)),
+                    Text('${w.index + 1}', style: AppFonts.readout(const Color(0xFF0A0E13), size: 11)),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ),
+      ),
+    );
+  }
+}
+
+/// Bottom strip: clear / logo / black, the background layer, video controls, themes, and the stage message.
+class ControlBar extends StatefulWidget {
+  const ControlBar({super.key});
+
+  @override
+  State<ControlBar> createState() => _ControlBarState();
+}
+
+class _ControlBarState extends State<ControlBar> {
+  final _message = TextEditingController();
+
+  @override
+  void dispose() {
+    _message.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final p = Presenter.to;
+    return CPanel(
+      padding: const EdgeInsets.all(10),
+      child: Obx(() {
+        p.version.value;
+        final bgName = p.bgMedia.value.isEmpty
+            ? 'Theme background'
+            : (p.bgMedia.value.startsWith('motion:') ? MotionBackgrounds.nameOf(p.bgMedia.value) : _shortName(p.bgMedia.value));
+        return Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          CButton(p.clearText.value ? 'Show text' : 'Clear text', icon: Icons.text_fields_rounded, color: p.clearText.value ? k.amber : k.red, onPressed: p.toggleClearText),
+          CButton('Clear background', icon: Icons.format_color_reset_outlined, color: p.clearBackground.value ? k.amber : null, onPressed: p.toggleClearBackground),
+          CButton('Logo', icon: Icons.church_outlined, color: p.logo.value ? k.amber : null, onPressed: p.toggleLogo),
+          CButton('Black', icon: Icons.tv_off_outlined, color: p.black.value ? k.amber : null, onPressed: p.toggleBlack),
+          Container(width: 1, height: 30, color: k.line),
+
+          // ---- background layer
+          PopupMenuButton<String>(
+            tooltip: 'Background behind the words',
+            color: k.panel,
+            onSelected: (file) {
+              if (file.isEmpty) {
+                p.setBackgroundMedia(null);
+              } else if (file.startsWith('motion:')) {
+                p.setBackgroundMotion(MotionBackgrounds.indexOf(file) ?? 0);
+              } else {
+                for (final m in p.media) {
+                  if (m.file == file) p.setBackgroundMedia(m);
+                }
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(value: '', child: Text('Theme background', style: TextStyle(color: k.text, fontWeight: p.bgMedia.value.isEmpty ? FontWeight.w700 : FontWeight.w400))),
+              const PopupMenuDivider(),
+              for (var i = 0; i < MotionBackgrounds.names.length; i++)
+                PopupMenuItem(
+                  value: 'motion:$i',
+                  child: Row(children: [
+                    SizedBox(width: 40, height: 22, child: ClipRRect(borderRadius: BorderRadius.circular(3), child: MotionBackground(index: i, still: true))),
+                    const SizedBox(width: 8),
+                    Flexible(child: Text(MotionBackgrounds.names[i], overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text))),
+                    if (p.bgMedia.value == 'motion:$i') ...[const SizedBox(width: 8), Icon(Icons.check_rounded, size: 16, color: k.green)],
+                  ]),
+                ),
+              if (p.media.isNotEmpty) const PopupMenuDivider(),
+              for (final m in p.media)
+                PopupMenuItem(
+                  value: m.file,
+                  child: Row(children: [
+                    Icon(m.isVideo ? Icons.movie_outlined : Icons.image_outlined, size: 18, color: m.isVideo ? const Color(0xFFFF9F7A) : k.cyan),
+                    const SizedBox(width: 8),
+                    Flexible(child: Text(m.title, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text))),
+                    if (p.bgMedia.value == m.file) ...[const SizedBox(width: 8), Icon(Icons.check_rounded, size: 16, color: k.green)],
+                  ]),
+                ),
+              if (p.media.isEmpty) PopupMenuItem(enabled: false, value: '_', child: Text('Add pictures or videos in Library › Media', style: TextStyle(color: k.muted))),
+            ],
+            child: _MenuChip(
+              label: bgName,
+              leading: Icon(p.bgMediaType.value == 'video' ? Icons.movie_outlined : Icons.wallpaper_rounded, size: 16, color: k.muted),
+            ),
+          ),
+          CButton('Themes', icon: Icons.style_outlined, onPressed: () => ThemeEditor.open(context)),
+          CButton('Templates', icon: Icons.auto_awesome_mosaic_outlined, color: k.cyan, onPressed: () => TemplateGallery.open(context)),
+          CButton(p.nameTag.value.isEmpty ? 'Name tag' : 'Name tag (on)',
+              icon: Icons.badge_outlined, color: p.nameTag.value.isEmpty ? null : k.amber, onPressed: () => NameTagDialog.open(context)),
+          _TimerChip(state: p.liveState),
+          _TransitionChip(kind: p.transition.value, ms: p.transitionMs.value),
+
+          // ---- video transport (only while a video is live)
+          if (p.liveIsVideo) ...[
+            Container(width: 1, height: 30, color: k.line),
+            const _VideoTransport(),
+          ],
+          Container(width: 1, height: 30, color: k.line),
+          SizedBox(
+            width: 260,
+            child: TextField(
+              controller: _message,
+              style: TextStyle(color: k.text),
+              onSubmitted: (v) => p.sendStageMessage(v),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: p.stageMessage.value.isEmpty ? 'Message to the stage display…' : 'On stage: ${p.stageMessage.value}',
+                prefixIcon: const Icon(Icons.campaign_outlined, size: 18),
+              ),
+            ),
+          ),
+          CButton('Send', color: k.cyan, onPressed: () => p.sendStageMessage(_message.text)),
+          if (p.stageMessage.value.isNotEmpty)
+            CButton('Clear message', onPressed: () {
+              _message.clear();
+              p.sendStageMessage('');
+            }),
+        ]);
+      }),
+    );
+  }
+
+  static String _shortName(String rel) {
+    final n = rel.split('/').last.replaceFirst(RegExp(r'^\d{10,}_'), '');
+    final dot = n.lastIndexOf('.');
+    return dot > 0 ? n.substring(0, dot) : n;
+  }
+}
+
+class _MenuChip extends StatelessWidget {
+  const _MenuChip({required this.label, required this.leading, this.height = 44});
+
+  final String label;
+  final Widget leading;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    return Container(
+      height: height,
+      constraints: const BoxConstraints(maxWidth: 240),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(k.apple ? 10 : 8), border: Border.all(color: k.apple ? Colors.transparent : k.line)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        leading,
+        const SizedBox(width: 8),
+        Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontSize: 13, fontWeight: FontWeight.w500))),
+        Icon(Icons.arrow_drop_down_rounded, color: k.muted),
+      ]),
+    );
+  }
+}
+
+/// Used by the media library tiles too.
+String mediaPath(String rel) => MediaStore.pathOf(rel);
+
+/// The timer in the bottom bar (ticking), opens the timer settings.
+class _TimerChip extends StatelessWidget {
+  const _TimerChip({required this.state});
+
+  final LiveState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    return Tooltip(
+      message: state.hasTimer ? '${state.timerLabel}${state.timerSource == 'x' ? ' (SOLEDAYO X)' : ''}' : 'Countdown, or the SOLEDAYO X timer',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(k.apple ? 10 : 8),
+        onTap: () => TimerDialog.open(context),
+        child: Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: k.bezel,
+            borderRadius: BorderRadius.circular(k.apple ? 10 : 8),
+            border: Border.all(color: state.hasTimer ? k.amber : (k.apple ? Colors.transparent : k.line)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.timer_outlined, size: 18, color: state.hasTimer ? k.amber : k.muted),
+            const SizedBox(width: 8),
+            state.hasTimer
+                ? CountdownText(state: state, normal: k.text, style: AppFonts.readout(k.text, size: 16))
+                : Text('Timer', style: TextStyle(color: k.text, fontSize: 13, fontWeight: FontWeight.w500)),
+            if (state.timerOnMain) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(Icons.connected_tv_rounded, size: 14, color: k.amber)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// How slides change on the screens: Cut / Fade / Slide up / Zoom, Fast / Normal / Slow.
+class _TransitionChip extends StatelessWidget {
+  const _TransitionChip({required this.kind, required this.ms});
+
+  final String kind;
+  final int ms;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final p = Presenter.to;
+    final speed = Motion.speeds[ms] ?? '${ms}ms';
+    return PopupMenuButton<String>(
+      tooltip: 'Transition between slides',
+      color: k.panel,
+      onSelected: (v) {
+        if (v.startsWith('k:')) p.setTransition(kind: v.substring(2));
+        if (v.startsWith('d:')) p.setTransition(ms: int.parse(v.substring(2)));
+      },
+      itemBuilder: (_) => [
+        for (final e in Motion.transitions.entries)
+          PopupMenuItem(
+            value: 'k:${e.key}',
+            child: Row(children: [
+              Expanded(child: Text(e.value, style: TextStyle(color: k.text, fontWeight: e.key == kind ? FontWeight.w700 : FontWeight.w400))),
+              if (e.key == kind) Icon(Icons.check_rounded, size: 16, color: k.green),
+            ]),
+          ),
+        const PopupMenuDivider(),
+        for (final e in Motion.speeds.entries)
+          PopupMenuItem(
+            value: 'd:${e.key}',
+            enabled: kind != 'cut',
+            child: Row(children: [
+              Expanded(child: Text('${e.value} (${(e.key / 1000).toStringAsFixed(1)} s)', style: TextStyle(color: k.text, fontWeight: e.key == ms ? FontWeight.w700 : FontWeight.w400))),
+              if (e.key == ms && kind != 'cut') Icon(Icons.check_rounded, size: 16, color: k.green),
+            ]),
+          ),
+      ],
+      child: _MenuChip(
+        label: kind == 'cut' ? 'Cut' : '${Motion.transitions[kind] ?? 'Fade'} · $speed',
+        leading: Icon(Icons.animation_rounded, size: 16, color: k.muted),
+      ),
+    );
+  }
+}
+
+/// Video controls while a video is live: play / pause, restart, progress with time left (drag to seek),
+/// loop, volume, fade out, and what happens at the end.
+class _VideoTransport extends StatelessWidget {
+  const _VideoTransport();
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final p = Presenter.to;
+    const ends = {'hold': 'Hold last picture', 'next': 'Go to next item', 'black': 'Black screen', 'logo': 'Show logo'};
+    return Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      CButton('', icon: p.videoPlaying.value ? Icons.pause_rounded : Icons.play_arrow_rounded, color: k.green, tooltip: p.videoPlaying.value ? 'Pause' : 'Play', onPressed: p.toggleVideoPlay),
+      CButton('', icon: Icons.replay_rounded, tooltip: 'Restart', onPressed: p.restartVideo),
+      const SizedBox(width: 260, child: _VideoBar()),
+      CButton('', icon: Icons.repeat_rounded, color: p.videoLoop.value ? k.amber : null, tooltip: p.videoLoop.value ? 'Looping' : 'Loop', onPressed: p.toggleVideoLoop),
+      // volume
+      PopupMenuButton<int>(
+        tooltip: 'Volume ${p.videoVolume.value}%',
+        color: k.panel,
+        itemBuilder: (_) => [
+          PopupMenuItem<int>(
+            enabled: false,
+            child: SizedBox(
+              width: 220,
+              child: Obx(() => Row(children: [
+                    Icon(p.videoVolume.value == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded, size: 18, color: k.text),
+                    Expanded(child: Slider(value: p.videoVolume.value.toDouble(), max: 100, divisions: 20, onChanged: (v) => p.setVideoVolume(v.round()))),
+                    SizedBox(width: 38, child: Text('${p.videoVolume.value}%', style: AppFonts.readout(k.text, size: 12))),
+                  ])),
+            ),
+          ),
+        ],
+        child: _MenuChip(
+          label: '${p.videoVolume.value}%',
+          leading: Icon(p.videoVolume.value == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded, size: 16, color: k.muted),
+        ),
+      ),
+      CButton('Fade out', icon: Icons.blur_on_rounded, tooltip: 'Fade the sound and picture out, then stop', onPressed: () => p.fadeOutVideo()),
+      PopupMenuButton<String>(
+        tooltip: 'When the video ends',
+        color: k.panel,
+        onSelected: p.setVideoEndAction,
+        itemBuilder: (_) => [
+          for (final e in ends.entries)
+            PopupMenuItem(
+              value: e.key,
+              child: Row(children: [
+                Expanded(child: Text(e.value, style: TextStyle(color: k.text))),
+                if (p.videoEndAction.value == e.key) Icon(Icons.check_rounded, size: 16, color: k.green),
+              ]),
+            ),
+        ],
+        child: _MenuChip(label: 'End: ${ends[p.videoEndAction.value] ?? 'Hold'}', leading: Icon(Icons.last_page_rounded, size: 16, color: k.muted)),
+      ),
+    ]);
+  }
+}
+
+/// Progress of the live video with elapsed and remaining time; drag to jump. Ticks by itself.
+class _VideoBar extends StatefulWidget {
+  const _VideoBar({this.compact = false});
+
+  /// The thin version drawn over the Live pane.
+  final bool compact;
+
+  @override
+  State<_VideoBar> createState() => _VideoBarState();
+}
+
+class _VideoBarState extends State<_VideoBar> {
+  Timer? _tick;
+  double? _drag; // while the operator drags, in ms
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (mounted && _drag == null) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  static String _t(int ms) => formatCountdown(ms).replaceFirst('-', '');
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final p = Presenter.to;
+    final len = p.liveVideoLengthMs;
+    final pos = _drag?.round() ?? p.videoPositionMs;
+    final left = len > 0 ? len - pos : 0;
+    final fraction = len > 0 ? (pos / len).clamp(0.0, 1.0) : 0.0;
+    final warn = len > 0 && left <= 10000;
+
+    if (widget.compact) {
+      return IgnorePointer(
+        child: Row(children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(value: len > 0 ? fraction : null, minHeight: 4, backgroundColor: Colors.white24, color: warn ? k.red : Colors.white),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(4)),
+            child: Text(len > 0 ? '-${_t(left)}' : '…', style: AppFonts.readout(warn ? k.red : Colors.white, size: 11)),
+          ),
+        ]),
+      );
+    }
+    return Row(children: [
+      SizedBox(width: 44, child: Text(_t(pos), style: AppFonts.readout(k.muted, size: 12))),
+      Expanded(
+        child: SliderTheme(
+          data: SliderTheme.of(context).copyWith(trackHeight: 3, overlayShape: SliderComponentShape.noOverlay, thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6)),
+          child: Slider(
+            value: len > 0 ? pos.clamp(0, len).toDouble() : 0,
+            max: len > 0 ? len.toDouble() : 1,
+            activeColor: warn ? k.red : k.green,
+            onChanged: len > 0 ? (v) => setState(() => _drag = v) : null,
+            onChangeEnd: (v) {
+              p.seekVideo(v.round());
+              setState(() => _drag = null);
+            },
+          ),
+        ),
+      ),
+      SizedBox(width: 50, child: Text(len > 0 ? '-${_t(left)}' : '…', textAlign: TextAlign.right, style: AppFonts.readout(warn ? k.red : k.text, size: 12))),
+    ]);
+  }
+}

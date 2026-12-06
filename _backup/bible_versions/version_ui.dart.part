@@ -1,0 +1,276 @@
+
+// =================================================================== Bible versions
+
+/// The version menus beside the reference box: the main version, and an optional second one
+/// shown under it on the slides (e.g. KJV with Yoruba underneath).
+class _VersionBar extends StatelessWidget {
+  const _VersionBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final p = Presenter.to;
+    return Obx(() {
+      final main = p.bible.value?.translation ?? 'KJV';
+      final second = p.secondBible.value?.translation;
+      final versions = p.bibleVersions.toList();
+      final loading = p.bibleLoading.value;
+      bool same(String a, String b) => a.toUpperCase() == b.toUpperCase();
+      return Row(mainAxisSize: MainAxisSize.min, children: [
+        PopupMenuButton<String>(
+          tooltip: 'Bible version',
+          onSelected: (v) => _onMain(context, v),
+          itemBuilder: (_) => [
+            for (final v in versions)
+              CheckedPopupMenuItem<String>(
+                value: v.abbr,
+                checked: same(v.abbr, main),
+                child: _VersionName(v),
+              ),
+            const PopupMenuDivider(),
+            const PopupMenuItem<String>(
+              value: '+add',
+              child: Row(children: [Icon(Icons.add_rounded, size: 18), SizedBox(width: 8), Text('Add a Bible version…')]),
+            ),
+            if (versions.any((v) => !v.builtIn))
+              const PopupMenuItem<String>(
+                value: '+remove',
+                child: Row(children: [Icon(Icons.delete_outline_rounded, size: 18), SizedBox(width: 8), Text('Remove a version…')]),
+              ),
+          ],
+          child: _Pill(label: main, color: k.cyan, loading: loading),
+        ),
+        const SizedBox(width: 4),
+        PopupMenuButton<String>(
+          tooltip: 'Show a second version under it on the slides',
+          onSelected: (v) {
+            if (v == '+add') {
+              addBibleVersion(context);
+            } else {
+              p.chooseSecondBible(v == '-' ? '' : v);
+            }
+          },
+          itemBuilder: (_) => [
+            CheckedPopupMenuItem<String>(value: '-', checked: second == null, child: const Text('No second version')),
+            for (final v in versions)
+              if (!same(v.abbr, main))
+                CheckedPopupMenuItem<String>(value: v.abbr, checked: second != null && same(v.abbr, second), child: _VersionName(v)),
+            if (versions.length < 2) ...[
+              const PopupMenuDivider(),
+              const PopupMenuItem<String>(
+                value: '+add',
+                child: Row(children: [Icon(Icons.add_rounded, size: 18), SizedBox(width: 8), Text('Add a Bible version…')]),
+              ),
+            ],
+          ],
+          child: _Pill(label: second == null ? '+ 2nd' : '+ $second', color: second == null ? k.muted : k.amber),
+        ),
+      ]);
+    });
+  }
+
+  Future<void> _onMain(BuildContext context, String v) async {
+    if (v == '+add') return addBibleVersion(context);
+    if (v == '+remove') return _removeVersion(context);
+    await Presenter.to.chooseBible(v);
+  }
+}
+
+class _VersionName extends StatelessWidget {
+  const _VersionName(this.v);
+
+  final BibleVersion v;
+
+  @override
+  Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${v.abbr} · ${v.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
+        if (v.copyright.isNotEmpty)
+          Text(v.copyright, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor)),
+      ]);
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({required this.label, required this.color, this.loading = false});
+
+  final String label;
+  final Color color;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      padding: const EdgeInsets.only(left: 8, right: 2, top: 3, bottom: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(k.apple ? 8 : 6),
+        border: Border.all(color: color.withValues(alpha: 0.7)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Text(label, style: AppFonts.label(color, size: 11)),
+        if (loading)
+          Padding(padding: const EdgeInsets.only(left: 6, right: 4), child: SizedBox(width: 10, height: 10, child: CircularProgressIndicator(strokeWidth: 1.5, color: color)))
+        else
+          Icon(Icons.arrow_drop_down_rounded, size: 18, color: color),
+      ]),
+    );
+  }
+}
+
+void _snack(BuildContext context, String m) =>
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(m), duration: const Duration(seconds: 4)));
+
+/// Add a Bible version: choose the file(s), read them, then confirm the name and abbreviation.
+Future<void> addBibleVersion(BuildContext context) async {
+  final p = Presenter.to;
+  if (!p.mayManageBibles()) return;
+  List<String> paths;
+  try {
+    paths = await FileChooser.pickPaths(
+      extensions: const ['zip', 'usfm', 'sfm', 'xml', 'xmm', 'osis', 'json', 'txt', 'vpl'],
+      prompt: 'Choose a Bible: an eBible.org .zip download, USFM book files, or an OSIS / Zefania / OpenSong / USFX file',
+    );
+  } catch (e) {
+    if (context.mounted) _snack(context, '$e'.replaceFirst('Exception: ', ''));
+    return;
+  }
+  if (paths.isEmpty || !context.mounted) return;
+
+  final nav = Navigator.of(context, rootNavigator: true);
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const AlertDialog(
+      content: Row(children: [
+        SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+        SizedBox(width: 16),
+        Text('Reading the Bible…'),
+      ]),
+    ),
+  );
+  BibleData? data;
+  String? error;
+  try {
+    data = await p.readBibleFiles(paths);
+  } catch (e) {
+    error = '$e'.replaceFirst('Exception: ', '');
+  }
+  nav.pop();
+  if (!context.mounted) return;
+  if (data == null) {
+    _snack(context, error ?? 'Could not read that Bible.');
+    return;
+  }
+  final confirmed = await showDialog<BibleData>(context: context, builder: (_) => _AddVersionDialog(data: data!));
+  if (confirmed != null) await p.addBibleVersion(confirmed);
+}
+
+Future<void> _removeVersion(BuildContext context) async {
+  final p = Presenter.to;
+  final added = p.bibleVersions.where((v) => !v.builtIn).toList();
+  if (added.isEmpty) return;
+  final pick = await showDialog<String>(
+    context: context,
+    builder: (c) => SimpleDialog(
+      title: const Text('Remove a Bible version'),
+      children: [
+        for (final v in added)
+          SimpleDialogOption(onPressed: () => Navigator.pop(c, v.abbr), child: Text('${v.abbr} · ${v.name}')),
+      ],
+    ),
+  );
+  if (pick == null || !context.mounted) return;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text('Remove $pick?'),
+      content: const Text('It is deleted from this computer. You can add it again later from its file.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remove')),
+      ],
+    ),
+  );
+  if (ok == true) await p.removeBibleVersion(pick);
+}
+
+/// Confirms what was read, and lets the operator set the abbreviation, name and copyright line.
+class _AddVersionDialog extends StatefulWidget {
+  const _AddVersionDialog({required this.data});
+
+  final BibleData data;
+
+  @override
+  State<_AddVersionDialog> createState() => _AddVersionDialogState();
+}
+
+class _AddVersionDialogState extends State<_AddVersionDialog> {
+  late final _abbr = TextEditingController(text: widget.data.abbr);
+  late final _name = TextEditingController(text: widget.data.name);
+  late final _copy = TextEditingController(text: widget.data.copyright);
+
+  @override
+  void dispose() {
+    _abbr.dispose();
+    _name.dispose();
+    _copy.dispose();
+    super.dispose();
+  }
+
+  String get _cleanAbbr => _abbr.text.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final d = widget.data;
+    final abbr = _cleanAbbr;
+    final builtIn = abbr == 'KJV';
+    final replaces = !builtIn && Presenter.to.bibleVersions.any((v) => !v.builtIn && v.abbr.toUpperCase() == abbr);
+    final error = abbr.isEmpty ? 'Give it a short abbreviation, e.g. YCB' : (builtIn ? 'KJV is built in — use another abbreviation, e.g. KJV2' : null);
+    final count = d.verseCount.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},');
+    return AlertDialog(
+      title: const Text('Add a Bible version'),
+      content: SizedBox(
+        width: 440,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            CTag(d.coverage, color: k.green),
+            const SizedBox(width: 8),
+            Text('$count verses', style: TextStyle(color: k.muted)),
+          ]),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _abbr,
+            maxLength: 8,
+            textCapitalization: TextCapitalization.characters,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(labelText: 'Abbreviation (on the slides)', errorText: error, helperText: replaces ? 'Replaces the $abbr you already have' : null),
+          ),
+          const SizedBox(height: 8),
+          TextField(controller: _name, decoration: const InputDecoration(labelText: 'Full name')),
+          const SizedBox(height: 8),
+          TextField(controller: _copy, decoration: const InputDecoration(labelText: 'Copyright / licence (optional)')),
+          const SizedBox(height: 12),
+          Text(
+            'Only add versions the church may use: public domain, an open licence (credit the source), '
+            'or with the publisher\'s permission.',
+            style: TextStyle(color: k.muted, fontSize: 12),
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: error != null
+              ? null
+              : () => Navigator.pop(
+                    context,
+                    d.copyWith(abbr: abbr, name: _name.text.trim().isEmpty ? abbr : _name.text.trim(), copyright: _copy.text.trim()),
+                  ),
+          child: Text(replaces ? 'Replace' : 'Add'),
+        ),
+      ],
+    );
+  }
+}
