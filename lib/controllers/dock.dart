@@ -57,7 +57,7 @@ class DockController extends GetxController {
     DockPanelInfo('songs', 'Songs', Icons.music_note_outlined, description: 'The song library'),
     DockPanelInfo('presentations', 'Presentations', Icons.slideshow_outlined, description: 'PowerPoint, Keynote and PDF'),
     DockPanelInfo('output', 'Output', Icons.connected_tv_rounded, description: 'What is on the screens now, and the screen controls'),
-    DockPanelInfo('controls', 'Screen controls', Icons.tune_rounded, description: 'Clear text, clear background, logo and black, on their own'),
+    DockPanelInfo('controls', 'Screen controls', Icons.tune_rounded, description: 'Clear text, background, logo, black, themes, timer and messages'),
     DockPanelInfo('preview', 'Preview', Icons.preview_outlined, description: 'The next slide'),
     DockPanelInfo('slides', 'Slides', Icons.view_module_outlined, description: 'The slides of the selected item'),
     DockPanelInfo('announce', 'Announce', Icons.campaign_outlined, description: 'Ticker, banner and alert messages'),
@@ -74,15 +74,15 @@ class DockController extends GetxController {
         DockSlot(id: 'a', row: 0, flex: 22, panels: ['transcript']),
         DockSlot(id: 'b', row: 0, flex: 40, panels: ['bible', 'songs', 'presentations']),
         DockSlot(id: 'c', row: 0, flex: 38, panels: ['output', 'preview']),
-        DockSlot(id: 'd', row: 1, flex: 22, panels: ['announce']),
-        DockSlot(id: 'e', row: 1, flex: 30, panels: ['slides', 'detect']),
-        DockSlot(id: 'f', row: 1, flex: 24, panels: ['media']),
-        DockSlot(id: 'g', row: 1, flex: 24, panels: ['queue']),
+        DockSlot(id: 'd', row: 1, flex: 19, panels: ['announce']),
+        DockSlot(id: 'e', row: 1, flex: 26, panels: ['slides', 'detect']),
+        DockSlot(id: 'h', row: 1, flex: 21, panels: ['controls']),
+        DockSlot(id: 'f', row: 1, flex: 17, panels: ['media']),
+        DockSlot(id: 'g', row: 1, flex: 17, panels: ['queue']),
       ];
 
   /// Where a panel goes back to when it is shown again.
   static String homeSlot(String panel) {
-    if (panel == 'controls') return 'c'; // next to Output
     for (final s in defaultLayout()) {
       if (s.panels.contains(panel)) return s.id;
     }
@@ -117,7 +117,26 @@ class DockController extends GetxController {
         read = null;
       }
     }
-    slots.assignAll(_repair(read ?? defaultLayout()));
+    final fixed = _repair(read ?? defaultLayout());
+    // Once: the screen controls get their own place (they used to sit inside Output).
+    if (_box.read<bool>('dock_controls_v1') != true) {
+      _box.write('dock_controls_v1', true);
+      if (!fixed.any((d) => d.panels.contains('controls'))) {
+        final h = fixed.firstWhereOrNull((d) => d.id == 'h');
+        if (h != null) {
+          h.panels.add('controls');
+          // Sit next to the slides, not at the far end.
+          final at = fixed.indexWhere((d) => d.row == h.row && (d.panels.contains('slides') || d.panels.contains('detect')));
+          if (at >= 0) {
+            fixed.remove(h);
+            fixed.insert(fixed.indexWhere((d) => d.row == h.row && (d.panels.contains('slides') || d.panels.contains('detect'))) + 1, h);
+          }
+          final row = fixed.where((d) => d.row == h.row && d.panels.isNotEmpty && d != h);
+          if (row.isNotEmpty) h.flex = row.map((d) => d.flex).reduce((a, b) => a + b) / row.length;
+        }
+      }
+    }
+    slots.assignAll(fixed);
     version.value++;
   }
 

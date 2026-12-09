@@ -143,6 +143,18 @@ class CPanel extends StatelessWidget {
   }
 }
 
+/// How big the console buttons below it are: 'full', 'compact' or 'icons' (labels become tooltips).
+class ControlSize extends InheritedWidget {
+  const ControlSize({super.key, required this.size, required super.child});
+
+  final String size;
+
+  static String of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<ControlSize>()?.size ?? 'full';
+
+  @override
+  bool updateShouldNotify(ControlSize old) => old.size != size;
+}
+
 /// A console button. [color] tints the border and text; [filled] fills it.
 /// Presses in when clicked and lights up under the mouse.
 class CButton extends StatefulWidget {
@@ -169,6 +181,10 @@ class _CButtonState extends State<CButton> {
   Widget build(BuildContext context) {
     final c = Cockpit.of(context);
     final w = widget;
+    final sizing = ControlSize.of(context);
+    final small = sizing != 'full';
+    final iconOnly = sizing == 'icons' && w.icon != null;
+    final height = small ? (w.height < 30 ? w.height : 30.0) : w.height;
     final soft = c.apple || c.mono; // Studio and Apple: sentence-case labels, softer shapes
     final tint = w.color ?? (c.apple ? c.cyan : (c.mono ? c.brand : c.text));
     final enabled = w.onPressed != null;
@@ -203,18 +219,18 @@ class _CButtonState extends State<CButton> {
     ];
 
     final labelStyle = soft
-        ? TextStyle(color: fg, fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.1)
-        : AppFonts.label(fg, size: 14);
+        ? TextStyle(color: fg, fontSize: small ? 12 : 13, fontWeight: FontWeight.w600, letterSpacing: 0.1)
+        : AppFonts.label(fg, size: small ? 12 : 14);
     final child = Row(mainAxisSize: w.expand ? MainAxisSize.max : MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
       if (w.icon != null)
         AnimatedScale(
           scale: lift ? 1.1 : 1,
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutBack,
-          child: Icon(w.icon, size: soft ? 17 : 18, color: fg),
+          child: Icon(w.icon, size: small ? 15 : (soft ? 17 : 18), color: fg),
         ),
-      if (w.icon != null && w.label.isNotEmpty) const SizedBox(width: 7),
-      if (w.label.isNotEmpty) Flexible(child: Text(soft ? w.label : w.label.toUpperCase(), overflow: TextOverflow.ellipsis, style: labelStyle)),
+      if (w.icon != null && w.label.isNotEmpty && !iconOnly) SizedBox(width: small ? 5 : 7),
+      if (w.label.isNotEmpty && !iconOnly) Flexible(child: Text(soft ? w.label : w.label.toUpperCase(), overflow: TextOverflow.ellipsis, style: labelStyle)),
     ]);
 
     final button = MouseRegion(
@@ -249,8 +265,8 @@ class _CButtonState extends State<CButton> {
                     borderRadius: radius,
                     onTap: w.onPressed,
                     child: ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: w.height, minWidth: 44),
-                      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Center(widthFactor: 1, child: child)),
+                      constraints: BoxConstraints(minHeight: height, minWidth: small ? 30 : 44),
+                      child: Padding(padding: EdgeInsets.symmetric(horizontal: iconOnly ? 6 : (small ? 9 : 12)), child: Center(widthFactor: 1, child: child)),
                     ),
                   ),
                 ),
@@ -260,7 +276,8 @@ class _CButtonState extends State<CButton> {
         ),
       ),
     );
-    return w.tooltip == null ? button : Tooltip(message: w.tooltip!, child: button);
+    final tip = iconOnly ? [w.label, ?w.tooltip].where((x) => x.isNotEmpty).join(' · ') : w.tooltip;
+    return tip == null || tip.isEmpty ? button : Tooltip(message: tip, child: button);
   }
 }
 

@@ -363,7 +363,9 @@ class _ControlBarState extends State<ControlBar> {
                 : bg.startsWith('camera:')
                     ? 'Live camera${_cams.where((c) => 'camera:${c.id}' == bg).map((c) => ' · ${c.name}').join()}'
                     : _shortName(bg);
-        return Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        final sizing = ScreenButtons.size.value;
+        final small = sizing != 'full';
+        return ControlSize(size: sizing, child: Wrap(spacing: small ? 6 : 8, runSpacing: small ? 6 : 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
           if (widget.screenButtons) ...[
             ...ScreenButtons.buttons(context, ScreenButtons.size.value),
             Container(width: 1, height: 30, color: k.edge),
@@ -477,10 +479,10 @@ class _ControlBarState extends State<ControlBar> {
             ),
           ),
           SizedBox(
-            width: 260,
+            width: small ? 200 : 260,
             child: TextField(
               controller: _message,
-              style: TextStyle(color: k.text),
+              style: TextStyle(color: k.text, fontSize: small ? 12 : null),
               onSubmitted: (v) {
                 p.sendMessage(v);
                 _message.clear();
@@ -490,7 +492,10 @@ class _ControlBarState extends State<ControlBar> {
                 hintText: p.screenMessage.value.isNotEmpty
                     ? 'On screen: ${p.screenMessage.value}'
                     : (p.stageMessage.value.isNotEmpty ? 'On stage: ${p.stageMessage.value}' : (p.messageTarget.value == 'stage' ? 'Message to the stage display…' : 'Message on the screen…')),
-                prefixIcon: const Icon(Icons.campaign_outlined, size: 18),
+                prefixIcon: Icon(Icons.campaign_outlined, size: small ? 15 : 18),
+                hintStyle: small ? TextStyle(fontSize: 12, color: k.muted) : null,
+                contentPadding: small ? const EdgeInsets.symmetric(horizontal: 8, vertical: 8) : null,
+                prefixIconConstraints: small ? const BoxConstraints(minWidth: 30, minHeight: 30) : null,
               ),
             ),
           ),
@@ -509,7 +514,7 @@ class _ControlBarState extends State<ControlBar> {
               p.clearScreenMessage();
               if (p.stageMessage.value.isNotEmpty) p.sendStageMessage('');
             }),
-        ]);
+        ]));
       }),
     );
   }
@@ -531,15 +536,28 @@ class _MenuChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = Cockpit.of(context);
+    final sizing = ControlSize.of(context);
+    final small = sizing != 'full';
+    if (sizing == 'icons') {
+      return Tooltip(
+        message: label,
+        child: Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(k.apple ? 9 : 7), border: Border.all(color: k.apple ? Colors.transparent : k.edge)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [leading, Icon(Icons.arrow_drop_down_rounded, size: 16, color: k.muted)]),
+        ),
+      );
+    }
     return Container(
-      height: height,
-      constraints: const BoxConstraints(maxWidth: 240),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      height: small ? 30 : height,
+      constraints: BoxConstraints(maxWidth: small ? 190 : 240),
+      padding: EdgeInsets.symmetric(horizontal: small ? 9 : 12),
       decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(k.apple ? 10 : 8), border: Border.all(color: k.apple ? Colors.transparent : k.edge)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         leading,
-        const SizedBox(width: 8),
-        Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontSize: 13, fontWeight: FontWeight.w500))),
+        SizedBox(width: small ? 6 : 8),
+        Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontSize: small ? 12 : 13, fontWeight: FontWeight.w500))),
         Icon(Icons.arrow_drop_down_rounded, color: k.muted),
       ]),
     );
@@ -564,8 +582,8 @@ class _TimerChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(k.apple ? 10 : 8),
         onTap: () => TimerDialog.open(context),
         child: Container(
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          height: ControlSize.of(context) == 'full' ? 44 : 30,
+          padding: EdgeInsets.symmetric(horizontal: ControlSize.of(context) == 'full' ? 12 : 9),
           decoration: BoxDecoration(
             color: k.chip,
             borderRadius: BorderRadius.circular(k.apple ? 10 : 8),
@@ -576,7 +594,7 @@ class _TimerChip extends StatelessWidget {
             const SizedBox(width: 8),
             state.hasTimer
                 ? CountdownText(state: state, normal: k.text, style: AppFonts.readout(k.text, size: 16))
-                : Text('Timer', style: TextStyle(color: k.text, fontSize: 13, fontWeight: FontWeight.w500)),
+                : (ControlSize.of(context) == 'icons' ? const SizedBox.shrink() : Text('Timer', style: TextStyle(color: k.text, fontSize: ControlSize.of(context) == 'full' ? 13 : 12, fontWeight: FontWeight.w500))),
             if (state.timerOnMain) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(Icons.connected_tv_rounded, size: 14, color: k.amber)),
           ]),
         ),
@@ -779,7 +797,7 @@ class ScreenButtons extends StatelessWidget {
   static final _box = GetStorage();
 
   /// 'full' | 'compact' | 'icons'.
-  static final RxString size = (_box.read<String>('screen_buttons_size') ?? 'full').obs;
+  static final RxString size = (_box.read<String>('screen_buttons_size') ?? 'compact').obs;
 
   static void setSize(String v) {
     size.value = v;
@@ -797,11 +815,7 @@ class ScreenButtons extends StatelessWidget {
     ];
     return [
       for (final (label, icon, on, color, tap, tip) in items)
-        switch (size) {
-          'icons' => SoftChip(icon: icon, selected: on, color: k.accent, onTap: tap, tooltip: '$label · $tip', height: 32, iconSize: 18),
-          'compact' => SoftChip(icon: icon, label: label, selected: on, color: k.accent, onTap: tap, tooltip: tip, height: 30),
-          _ => CButton(label, icon: icon, color: color, onPressed: tap, tooltip: tip),
-        },
+        CButton(label, icon: icon, color: color, filled: on && size != 'full', onPressed: tap, tooltip: tip),
     ];
   }
 
@@ -816,7 +830,7 @@ class ScreenButtons extends StatelessWidget {
         padding: const EdgeInsets.all(10),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: Text('Screens', style: TextStyle(color: k.muted, fontSize: 11.5, fontWeight: FontWeight.w600))),
+            Expanded(child: Text('Size', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 11.5, fontWeight: FontWeight.w600))),
             for (final (v, icon, tip) in const [
               ('full', Icons.view_agenda_outlined, 'Full buttons'),
               ('compact', Icons.view_list_rounded, 'Compact'),
@@ -832,10 +846,7 @@ class ScreenButtons extends StatelessWidget {
             duration: const Duration(milliseconds: 260),
             curve: Curves.easeOutCubic,
             alignment: Alignment.topLeft,
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              child: Wrap(key: ValueKey(s), spacing: s == 'full' ? 8 : 6, runSpacing: s == 'full' ? 8 : 6, children: buttons(context, s)),
-            ),
+            child: const ControlBar(),
           ),
         ]),
       );

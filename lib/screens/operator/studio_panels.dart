@@ -358,9 +358,14 @@ class OutputPanel extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const LivePane(),
         // The screen buttons move to their own panel when it is shown in DOCKS.
+        // The button bar has its own panel ("Screen controls"); here only while that panel is hidden.
         Obx(() {
           d.version.value;
-          return ControlBar(screenButtons: !d.isShown('controls'));
+          return AnimatedSize(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            child: d.isShown('controls') ? const SizedBox(width: double.infinity) : const ControlBar(),
+          );
         }),
       ]),
     );
