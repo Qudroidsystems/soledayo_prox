@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/config.dart';
 
-/// "SOLEDAYO X PRO": the name in light, wide capitals, the X in the brand colour, then PRO in gold.
+/// "SoleXpro": "Sole" in light weight, a bold X, then "pro", in black, white and greys only.
 class Wordmark extends StatelessWidget {
   const Wordmark({super.key, this.size = 28, this.onDark = false, this.letterSpacing});
 
@@ -14,20 +14,19 @@ class Wordmark extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final base = onDark ? Colors.white : t.colorScheme.onSurface;
-    final spacing = letterSpacing ?? size * 0.22;
+    final spacing = letterSpacing ?? size * 0.04;
     return Text.rich(
       TextSpan(children: [
         TextSpan(text: AppConfig.nameMain, style: TextStyle(fontWeight: FontWeight.w300, color: base, letterSpacing: spacing)),
-        const TextSpan(text: ' '),
         WidgetSpan(alignment: PlaceholderAlignment.baseline, baseline: TextBaseline.alphabetic, child: XMark(size: size)),
-        TextSpan(text: AppConfig.nameEnd, style: TextStyle(fontWeight: FontWeight.w500, color: const Color(0xFFF7B84B), fontSize: size * 0.82, letterSpacing: spacing * 0.8)),
+        TextSpan(text: AppConfig.nameEnd, style: TextStyle(fontWeight: FontWeight.w500, color: base.withValues(alpha: 0.7), letterSpacing: spacing)),
       ]),
       style: TextStyle(fontSize: size, fontFamily: 'Poppins'),
     );
   }
 }
 
-/// The "X", filled with a warm gold-to-brand gradient.
+/// The "X", filled with a white-to-grey (or black-to-grey) gradient.
 class XMark extends StatelessWidget {
   const XMark({super.key, required this.size});
 
@@ -35,10 +34,10 @@ class XMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
+    final on = Theme.of(context).colorScheme.onSurface;
     return ShaderMask(
       shaderCallback: (r) => LinearGradient(
-        colors: [const Color(0xFFF7B84B), Color.lerp(primary, Colors.white, 0.25)!],
+        colors: [on, on.withValues(alpha: 0.55)],
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
       ).createShader(r),
@@ -50,7 +49,7 @@ class XMark extends StatelessWidget {
   }
 }
 
-/// "Developed by Qudroid Systems" and "Owned by THE EXPRESSION CHURCH" (adapted from UniVite's BrandFooter).
+/// "Developed by Qudroid Systems · Owned by THE EXPRESSION CHURCH", on one line (adapted from UniVite's BrandFooter).
 class BrandFooter extends StatelessWidget {
   const BrandFooter({super.key, this.onDark = false});
 
@@ -65,11 +64,17 @@ class BrandFooter extends StatelessWidget {
           TextSpan(text: label, style: TextStyle(color: soft)),
           TextSpan(text: name, style: TextStyle(fontWeight: FontWeight.w600, color: strong)),
         ]);
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      Text.rich(line('Developed by ', AppConfig.vendor), style: const TextStyle(fontSize: 12, letterSpacing: 0.2)),
-      const SizedBox(height: 2),
-      Text.rich(line('Owned by ', AppConfig.owner), style: const TextStyle(fontSize: 12, letterSpacing: 0.2)),
-    ]);
+    return Text.rich(
+      TextSpan(children: [
+        line('Developed by ', AppConfig.vendor),
+        TextSpan(text: '  ·  ', style: TextStyle(color: soft)),
+        line('Owned by ', AppConfig.owner),
+      ]),
+      style: const TextStyle(fontSize: 12, letterSpacing: 0.2),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.center,
+    );
   }
 }
 

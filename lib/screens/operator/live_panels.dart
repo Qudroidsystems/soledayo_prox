@@ -244,7 +244,7 @@ class _SlideThumbState extends State<_SlideThumb> {
     final k = Cockpit.of(context);
     final w = widget;
     final ring = w.live ? k.red : (w.next ? k.cyan : (_hover ? k.muted : (k.apple ? Colors.transparent : k.line)));
-    final gc = w.slide.hasMedia ? (w.slide.isVideo ? const Color(0xFFFF9F7A) : k.muted) : groupColor(k, w.slide.group);
+    final gc = w.slide.hasMedia ? (w.slide.isVideo ? k.amber : k.muted) : groupColor(k, w.slide.group);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -394,7 +394,7 @@ class _ControlBarState extends State<ControlBar> {
                 PopupMenuItem(
                   value: m.file,
                   child: Row(children: [
-                    Icon(m.isVideo ? Icons.movie_outlined : Icons.image_outlined, size: 18, color: m.isVideo ? const Color(0xFFFF9F7A) : k.cyan),
+                    Icon(m.isVideo ? Icons.movie_outlined : Icons.image_outlined, size: 18, color: m.isVideo ? k.amber : k.cyan),
                     const SizedBox(width: 8),
                     Flexible(child: Text(m.title, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text))),
                     if (p.bgMedia.value == m.file) ...[const SizedBox(width: 8), Icon(Icons.check_rounded, size: 16, color: k.green)],

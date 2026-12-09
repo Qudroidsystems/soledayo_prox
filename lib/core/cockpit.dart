@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'fonts.dart';
 import 'theme.dart';
 
-/// Colours and shape of the console, in four looks the user can choose:
-/// Cockpit (dark / light) and Apple (light / dark). Read them anywhere with `Cockpit.of(context)`.
+/// Colours and shape of the console: the SoleXpro studio look, dark or light, in black, white and greys.
+/// (The Apple looks are kept for reference but no longer offered.) Read them anywhere with `Cockpit.of(context)`.
 @immutable
 class Cockpit extends ThemeExtension<Cockpit> {
   const Cockpit({
@@ -41,31 +41,35 @@ class Cockpit extends ThemeExtension<Cockpit> {
   final double radius;
 
   static const dark = Cockpit(
-    bg: Color(0xFF0A0E13),
-    panel: Color(0xFF111821),
-    bezel: Color(0xFF18212C),
-    line: Color(0xFF2A3644),
-    text: Color(0xFFE7EDF4),
-    muted: Color(0xFF93A1B2),
-    amber: Color(0xFFFFB020),
-    green: Color(0xFF3DDC84),
-    cyan: Color(0xFF4FC3F7),
-    red: Color(0xFFFF6B5E),
+    // SoleXpro studio: black, white and greys only. The four status colours are greys of different
+    // brightness: "red" (live, danger) is the brightest, then green, amber and cyan.
+    bg: Color(0xFF0B0B0B),
+    panel: Color(0xFF141414),
+    bezel: Color(0xFF1D1D1D),
+    line: Color(0xFF2B2B2B),
+    text: Color(0xFFF2F2F2),
+    muted: Color(0xFF8C8C8C),
+    amber: Color(0xFFCFCFCF),
+    green: Color(0xFFE6E6E6),
+    cyan: Color(0xFFADADAD),
+    red: Color(0xFFFFFFFF),
     isDark: true,
+    radius: 8,
   );
 
   static const light = Cockpit(
-    bg: Color(0xFFE9EDF2),
+    bg: Color(0xFFEDEDED),
     panel: Color(0xFFFFFFFF),
-    bezel: Color(0xFFF1F4F8),
-    line: Color(0xFFC7D0DB),
-    text: Color(0xFF0E141B),
-    muted: Color(0xFF4A5665),
-    amber: Color(0xFFA35F00),
-    green: Color(0xFF0F7A45),
-    cyan: Color(0xFF0A6A9E),
-    red: Color(0xFFB3261E),
+    bezel: Color(0xFFF4F4F4),
+    line: Color(0xFFD4D4D4),
+    text: Color(0xFF0B0B0B),
+    muted: Color(0xFF5E5E5E),
+    amber: Color(0xFF333333),
+    green: Color(0xFF1A1A1A),
+    cyan: Color(0xFF525252),
+    red: Color(0xFF000000),
     isDark: false,
+    radius: 8,
   );
 
   /// Apple light: grouped background, white cards, system colours (accessible shades for text).
@@ -104,16 +108,13 @@ class Cockpit extends ThemeExtension<Cockpit> {
 
   /// The looks offered in the console's theme menu.
   static const themeNames = {
-    'cockpit-dark': 'Cockpit · Dark',
-    'cockpit-light': 'Cockpit · Light',
-    'apple-light': 'Apple · Light',
-    'apple-dark': 'Apple · Dark',
+    'cockpit-dark': 'Studio · Dark',
+    'cockpit-light': 'Studio · Light',
   };
 
+  /// Older saved looks (the Apple ones) map onto the black-and-white studio looks.
   static Cockpit byName(String name) => switch (name) {
-        'cockpit-light' => light,
-        'apple-light' => appleLight,
-        'apple-dark' => appleDark,
+        'cockpit-light' || 'apple-light' => light,
         _ => dark,
       };
 
@@ -175,7 +176,13 @@ class Cockpit extends ThemeExtension<Cockpit> {
   // Cockpit: UniVite's AppTheme (Poppins), recoloured as an instrument panel.
   static ThemeData _cockpit(Cockpit c) {
     final base = c.isDark ? AppTheme.dark(AppTheme.fallback) : AppTheme.light(AppTheme.fallback);
-    final scheme = base.colorScheme.copyWith(
+    // Monochrome scheme, so no Material colour (secondary, containers, tints) brings blue back.
+    final mono = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF808080),
+      brightness: c.isDark ? Brightness.dark : Brightness.light,
+      dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
+    );
+    final scheme = mono.copyWith(
       primary: c.amber,
       onPrimary: c.isDark ? const Color(0xFF111111) : Colors.white,
       surface: c.panel,
@@ -258,7 +265,7 @@ class Cockpit extends ThemeExtension<Cockpit> {
 
   static SnackBarThemeData _snack(Cockpit c) => SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: c.isDark ? const Color(0xFF2C3A4E) : const Color(0xFF1C2631),
+        backgroundColor: c.isDark ? const Color(0xFF262626) : const Color(0xFF1A1A1A),
         contentTextStyle: const TextStyle(color: Colors.white),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(c.apple ? 14 : 10)),
       );

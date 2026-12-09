@@ -158,7 +158,7 @@ class _Side extends StatelessWidget {
         ZoneKind.announcements => '${z.items.length} announcements · ${z.seconds} s each',
         ZoneKind.scripture => z.reference.isEmpty ? 'No verse chosen' : z.reference,
         ZoneKind.clock => z.clock24 ? '24-hour' : '12-hour',
-        ZoneKind.countdown => 'Xpro countdown',
+        ZoneKind.countdown => 'SoleXpro countdown',
         ZoneKind.ticker => z.text,
         ZoneKind.camera => z.cameraName.isEmpty ? 'Default camera' : z.cameraName,
       };

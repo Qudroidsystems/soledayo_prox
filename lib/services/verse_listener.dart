@@ -56,7 +56,7 @@ class VerseListener extends GetxService {
         },
       );
       available.value = ok;
-      if (!ok) error.value = 'Speech recognition is not available. Allow the microphone and speech recognition for SOLEDAYO Xpro in System Settings › Privacy & Security.';
+      if (!ok) error.value = 'Speech recognition is not available. Allow the microphone and speech recognition for SoleXpro in System Settings › Privacy & Security.';
       return ok;
     } catch (e) {
       error.value = 'Speech recognition could not start: $e';

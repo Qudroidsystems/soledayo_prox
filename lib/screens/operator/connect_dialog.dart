@@ -170,7 +170,7 @@ class _ConnectDialogState extends State<ConnectDialog> {
   }
 
   Widget _card(Cockpit k, ConnectItem it) {
-    final tag = it.isSong ? ('SONG', const Color(0xFFB7AEFF)) : ('ANNOUNCEMENT', const Color(0xFF7DD3FC));
+    final tag = it.isSong ? ('SONG', const Color(0xFFE0E0E0)) : ('ANNOUNCEMENT', const Color(0xFFB0B0B0));
     final busy = _busy.contains(it.id);
     final inLibrary = it.isSong && ConnectActions.findSong(it.title) != null;
     return Container(

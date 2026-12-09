@@ -129,7 +129,7 @@ class _OperatorsDialogState extends State<OperatorsDialog> {
     final ops = p.operators;
     final ips = p.addresses.isEmpty ? const ['<this laptop’s IP>'] : p.addresses.toList();
     return [
-      Text('This laptop drives the screens. Other laptops with SOLEDAYO Xpro on the same network can join it, '
+      Text('This laptop drives the screens. Other laptops with SoleXpro on the same network can join it, '
           'for example one for songs and one for scripture.',
           style: TextStyle(color: k.muted, fontSize: 12)),
       head('To join this laptop, enter on the other laptop'),

@@ -17,7 +17,7 @@ class CloudError implements Exception {
   String toString() => message;
 }
 
-/// Talks to the SOLEDAYO Xpro server (the Laravel app on the church's hosting): JSON over HTTPS.
+/// Talks to the SoleXpro server (the Laravel app on the church's hosting): JSON over HTTPS.
 class CloudApi {
   CloudApi(String serverUrl, {this.token}) : base = apiBase(serverUrl);
 
@@ -64,7 +64,7 @@ class CloudApi {
         data = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{'data': decoded};
       } catch (_) {
         throw CloudError(res.statusCode, 'not_prox',
-            'That address answered, but it is not the SOLEDAYO Xpro server (check the address and that the server folder was uploaded).');
+            'That address answered, but it is not the SoleXpro server (check the address and that the server folder was uploaded).');
       }
       if (res.statusCode >= 400) {
         throw CloudError(res.statusCode, data['error']?.toString() ?? 'error', data['message']?.toString() ?? 'The server said no (${res.statusCode}).');

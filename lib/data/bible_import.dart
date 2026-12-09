@@ -82,7 +82,7 @@ class BibleData {
 ///  - Zefania XML (`.xml`)
 ///  - OpenSong Bibles (`.xmm` / `.xml`)
 ///  - VPL (`GEN 1:1 In the beginning…`, one verse per line)
-///  - Xpro's own `.json` (and the built-in kjv.json layout)
+///  - SoleXpro's own `.json` (and the built-in kjv.json layout)
 ///
 /// Everything here is pure Dart (no Flutter), so it can run on a background isolate and in tests.
 class BibleImport {

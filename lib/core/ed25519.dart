@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 /// Ed25519 signature checking (RFC 8032), in plain Dart: the app checks that a licence really came
-/// from the SOLEDAYO Xpro website. Only verifying is needed here; signing happens on the website.
+/// from the SoleXpro website. Only verifying is needed here; signing happens on the website.
 class Ed25519 {
   Ed25519._();
 

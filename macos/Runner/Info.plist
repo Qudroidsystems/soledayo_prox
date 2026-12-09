@@ -27,9 +27,9 @@
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
 	<key>NSCameraUsageDescription</key>
-	<string>SOLEDAYO Xpro shows live cameras and capture cards on the screens and the LED wall.</string>
+	<string>SoleXpro shows live cameras and capture cards on the screens and the LED wall.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>SOLEDAYO Xpro listens to the preacher to suggest the Bible verses being read.</string>
+	<string>SoleXpro listens to the preacher to suggest the Bible verses being read.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

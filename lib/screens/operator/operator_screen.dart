@@ -485,7 +485,7 @@ class _ClockState extends State<_Clock> {
   }
 }
 
-/// REC: records the live output to Movies › SOLEDAYO Xpro. Right-click (or the arrow) for sound
+/// REC: records the live output to Movies › SoleXpro. Right-click (or the arrow) for sound
 /// and the recordings folder.
 class _RecordButton extends StatelessWidget {
   const _RecordButton();
@@ -503,7 +503,7 @@ class _RecordButton extends StatelessWidget {
           color: k.red,
           filled: on,
           height: 36,
-          tooltip: r.error.value.isNotEmpty ? r.error.value : (on ? 'Stop recording' : 'Record the live output to Movies › SOLEDAYO Xpro'),
+          tooltip: r.error.value.isNotEmpty ? r.error.value : (on ? 'Stop recording' : 'Record the live output to Movies › SoleXpro'),
           onPressed: r.toggle,
         ),
         PopupMenuButton<String>(

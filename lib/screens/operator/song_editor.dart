@@ -196,14 +196,14 @@ class _SongEditorState extends State<SongEditor> {
   }
 }
 
-/// Verse blue, chorus amber, bridge purple, scripture green… used on every slide label.
+/// A grey for each part (verse, chorus, bridge, scripture…), used on every slide label.
 Color _groupColor(Cockpit k, String group) => groupColor(k, group);
 
 Color groupColor(Cockpit k, String group) {
   final g = group.toLowerCase();
   if (g.startsWith('chorus') || g.startsWith('refrain')) return k.amber;
-  if (g.startsWith('bridge')) return const Color(0xFFB98CFF);
-  if (g.startsWith('pre')) return const Color(0xFFFF9F7A);
+  if (g.startsWith('bridge')) return k.text;
+  if (g.startsWith('pre')) return k.amber;
   if (g.startsWith('verse')) return k.cyan;
   if (RegExp(r'\d+:\d+').hasMatch(g)) return k.green;
   return k.muted;

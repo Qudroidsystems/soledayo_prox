@@ -1,14 +1,14 @@
 import 'dart:io';
 
-/// App-wide settings for SOLEDAYO Xpro.
+/// App-wide settings for SoleXpro.
 class AppConfig {
   AppConfig._();
 
-  static const String appName = 'SOLEDAYO Xpro';
+  static const String appName = 'SoleXpro';
 
-  /// The wordmark: "SOLEDAYO" in light capitals, the gold X, then "PRO".
-  static const String nameMain = 'SOLEDAYO';
-  static const String nameEnd = 'PRO';
+  /// The wordmark: "Sole", the X, then "pro" (SoleXpro).
+  static const String nameMain = 'Sole';
+  static const String nameEnd = 'pro';
 
   static const String vendor = 'Qudroid Systems'; // developed by
   static const String owner = 'THE EXPRESSION CHURCH'; // owned by
@@ -17,7 +17,7 @@ class AppConfig {
   static const String portraitOnDark = 'assets/images/soledayo_portrait_on_dark.png';
   static const String version = '0.1.0';
 
-  /// The SOLEDAYO Xpro website that sells and checks licences (for example https://xpro.example.com).
+  /// The SoleXpro website that sells and checks licences (for example https://xpro.example.com).
   /// Set when building: --dart-define=XPRO_LICENSE_URL=https://… --dart-define=XPRO_PUBLIC_KEY=…
   static const String licenseUrl = String.fromEnvironment('XPRO_LICENSE_URL');
 

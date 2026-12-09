@@ -8,7 +8,7 @@ import '../core/config.dart';
 import '../widgets/animated_logo.dart';
 import '../widgets/brand.dart';
 
-/// The opening when Xpro starts: the logo animates in over a slow, dark glow, the dedication fades in,
+/// The opening when SoleXpro starts: the logo animates in over a slow, dark glow, the dedication fades in,
 /// then the operator's screen fades up. A click or any key skips it.
 class IntroScreen extends StatefulWidget {
   const IntroScreen({super.key});
@@ -64,7 +64,7 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
                   gradient: RadialGradient(
                     center: Alignment(0, -0.1 + 0.1 * t),
                     radius: 0.6 + 0.5 * t,
-                    colors: [Color.lerp(const Color(0xFF05070B), const Color(0xFF16243A), t)!, const Color(0xFF05070B)],
+                    colors: [Color.lerp(const Color(0xFF05070B), const Color(0xFF1E1E1E), t)!, const Color(0xFF05070B)],
                   ),
                 ),
                 child: child,

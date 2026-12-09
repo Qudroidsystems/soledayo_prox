@@ -19,7 +19,7 @@ class LicenseWatermark extends StatelessWidget {
             margin: const EdgeInsets.all(28),
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
             decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(14)),
-            child: Text('SOLEDAYO Xpro · Trial',
+            child: Text('SoleXpro · Trial',
                 style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 26, fontWeight: FontWeight.w500, letterSpacing: 1, decoration: TextDecoration.none)),
           ),
         ),
@@ -31,7 +31,7 @@ class LicenseWatermark extends StatelessWidget {
           child: Transform.rotate(
             angle: -0.28,
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text('SOLEDAYO Xpro',
+              Text('SoleXpro',
                   style: TextStyle(color: Colors.white.withValues(alpha: 0.22), fontSize: 170, fontWeight: FontWeight.w800, decoration: TextDecoration.none)),
               Text('UNLICENSED COPY',
                   style: TextStyle(color: Colors.white.withValues(alpha: 0.22), fontSize: 90, fontWeight: FontWeight.w600, letterSpacing: 12, decoration: TextDecoration.none)),
@@ -45,7 +45,7 @@ class LicenseWatermark extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
             decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(14)),
             child: const Text('The free trial has ended. Activate a licence to remove this mark.',
-                style: TextStyle(color: Color(0xFFF7B84B), fontSize: 30, fontWeight: FontWeight.w500, decoration: TextDecoration.none)),
+                style: TextStyle(color: Color(0xFFBDBDBD), fontSize: 30, fontWeight: FontWeight.w500, decoration: TextDecoration.none)),
           ),
         ),
       ]),

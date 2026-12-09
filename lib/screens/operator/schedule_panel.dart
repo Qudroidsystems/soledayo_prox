@@ -169,8 +169,8 @@ class _ScheduleRowState extends State<_ScheduleRow> {
     final tagColor = switch (w.item.kind) {
       ScheduleKind.song => k.cyan,
       ScheduleKind.scripture => k.green,
-      ScheduleKind.media => const Color(0xFFFF9F7A),
-      ScheduleKind.presentation => const Color(0xFFB98CFF),
+      ScheduleKind.media => k.amber,
+      ScheduleKind.presentation => k.text,
     };
     final border = w.live ? k.red : (w.selected ? k.cyan : (k.apple ? Colors.transparent : k.line));
     final bg = w.live

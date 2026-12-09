@@ -41,7 +41,7 @@ const String remotePageHtml = '''<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>SOLEDAYO Xpro · Remote</title>
+<title>SoleXpro · Remote</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0A0E13;color:#E7EDF4;font-family:-apple-system,system-ui,Segoe UI,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
 .wrap{max-width:520px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:12px;min-height:100vh}
@@ -60,7 +60,7 @@ input{width:100%;min-height:52px;background:#18212C;color:#E7EDF4;border:1px sol
 .err{color:#FF6B5E;font-size:14px;min-height:20px}
 </style></head><body>
 <div class="wrap" id="login">
-  <div class="wm">SOLEDAYO PRO<b>X</b></div>
+  <div class="wm">Sole<b>X</b>pro</div>
   <div class="lbl" style="margin-top:20px">Phone remote</div>
   <label class="lbl" for="pin">PIN shown on the laptop</label>
   <input id="pin" inputmode="numeric" autocomplete="off" placeholder="4-digit PIN">
@@ -70,7 +70,7 @@ input{width:100%;min-height:52px;background:#18212C;color:#E7EDF4;border:1px sol
   <div class="err" id="err"></div>
 </div>
 <div class="wrap" id="app" hidden>
-  <div style="display:flex;align-items:center;gap:8px"><div class="wm" style="flex:1">SOLEDAYO PRO<b>X</b></div><span class="st" id="status">…</span></div>
+  <div style="display:flex;align-items:center;gap:8px"><div class="wm" style="flex:1">Sole<b>X</b>pro</div><span class="st" id="status">…</span></div>
   <div class="card" style="border-color:#FF6B5E">
     <div style="display:flex;margin-bottom:6px"><span class="lbl" style="flex:1;color:#FF6B5E" id="liveTitle">Live</span><span class="lbl" id="liveGroup"></span></div>
     <div class="screen" id="liveScreen"></div>
@@ -107,7 +107,7 @@ function render(s) {
   \$('liveTitle').textContent = 'Live · ' + (l.itemTitle || '—');
   \$('liveGroup').textContent = l.group || '';
   \$('liveScreen').style.background = themeBg(l);
-  \$('liveScreen').innerHTML = l.black ? '' : l.logo ? '<span class="wm">SOLEDAYO PRO<b>X</b></span>' : l.clearText ? ''
+  \$('liveScreen').innerHTML = l.black ? '' : l.logo ? '<span class="wm">Sole<b>X</b>pro</span>' : l.clearText ? ''
     : l.media ? (l.mediaType === 'video' ? '▶ ' + esc(l.group) : '<img src="' + mediaUrl(l.media) + '" style="max-width:100%;max-height:100%">') : lines(l.text);
   \$('clear').className = l.clearText ? 'on' : ''; \$('logo').className = l.logo ? 'on' : ''; \$('black').className = l.black ? 'on' : '';
   \$('jump').innerHTML = (s.slides || []).map((x, i) => '<button data-i="' + i + '" class="' + (i === s.liveSlide ? 'on' : '') + '">' + esc(x.code) + '</button>').join('');
@@ -121,7 +121,7 @@ if (\$('pin').value) \$('go').click();
 /// Stage display for a TV at the pulpit or for the band: this slide, the next one, the clock and messages.
 const String stagePageHtml = '''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SOLEDAYO Xpro · Stage</title>
+<title>SoleXpro · Stage</title>
 <style>
 html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-system,system-ui,Segoe UI,Roboto,sans-serif;overflow:hidden}
 .g{height:100vh;box-sizing:border-box;padding:2vh 2vw;display:grid;grid-template-columns:2fr 1fr;grid-template-rows:1fr auto auto;gap:1.6vh 1.4vw}
@@ -165,7 +165,7 @@ connect({role: 'stage', name: 'Browser stage display'}, (s) => {
 /// The main output in a browser (smart TV or an OBS browser source): background, pictures, videos and themed words.
 const String outputPageHtml = '''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SOLEDAYO Xpro · Output</title>
+<title>SoleXpro · Output</title>
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Poppins,-apple-system,system-ui,sans-serif}
 .layer{position:fixed;inset:0;width:100%;height:100%}
@@ -220,7 +220,7 @@ function draw(s) {
   setMedia(\$('fimg'), \$('fvid'), fg, l.mediaType, {playing: l.videoPlaying, anchor: l.videoAnchorMs, pos: l.videoPosMs, loop: l.videoLoop,
     volume: l.videoVolume, start: l.videoStartMs, end: l.videoEndMs, len: l.videoLengthMs});
   const box = \$('t'), tx = \$('tx'), f = \$('f');
-  if (l.logo && !l.black) { box.style.opacity = 1; box.style.alignItems = 'center'; box.style.justifyContent = 'center'; tx.style.background = 'none'; tx.innerHTML = '<div class="wm">SOLEDAYO PRO<b>X</b></div>'; f.textContent = ''; return; }
+  if (l.logo && !l.black) { box.style.opacity = 1; box.style.alignItems = 'center'; box.style.justifyContent = 'center'; tx.style.background = 'none'; tx.innerHTML = '<div class="wm">Sole<b>X</b>pro</div>'; f.textContent = ''; return; }
   box.style.opacity = showWords ? 1 : 0;
   const align = t.align || 'center', lower = align === 'lowerThird';
   box.style.alignItems = align === 'left' ? 'flex-start' : 'center';
@@ -249,7 +249,7 @@ setInterval(() => { if (last) draw(last); }, 3000); // keep videos in step
 /// (1920×1080) on top of the camera. Shows the words of the live slide in a band near the bottom.
 const String lowerThirdPageHtml = '''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SOLEDAYO Xpro · Lower third</title>
+<title>SoleXpro · Lower third</title>
 <style>
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:Poppins,-apple-system,system-ui,sans-serif}
 #wrap{position:fixed;left:5vw;right:5vw;bottom:6vh;display:flex;flex-direction:column;align-items:flex-start;gap:1vh;transition:opacity .35s,transform .35s;opacity:0;transform:translateY(2vh)}

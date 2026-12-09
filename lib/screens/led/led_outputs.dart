@@ -317,7 +317,7 @@ class _OutputForm extends StatelessWidget {
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(10), border: Border.all(color: k.line)),
           child: Text(
-            'Xpro sends the whole ${o.sizeLabel} canvas to the screen you chose; the LED processor maps those pixels to the cabinets. '
+            'SoleXpro sends the whole ${o.sizeLabel} canvas to the screen you chose; the LED processor maps those pixels to the cabinets. '
             'Splitting one canvas across several cables (for walls bigger than one cable carries) comes in part 2.',
             style: TextStyle(color: k.muted, fontSize: 12),
           ),

@@ -106,7 +106,7 @@ class BibleStore {
       final sorted = Map.fromEntries(files.entries.toList()..sort((a, b) => a.key.compareTo(b.key)));
       final data = await compute(BibleImport.parse, sorted);
       if (data == null) {
-        throw Exception('No verses found. Xpro reads USFM, USFX, OSIS, Zefania, OpenSong and VPL Bible files.');
+        throw Exception('No verses found. SoleXpro reads USFM, USFX, OSIS, Zefania, OpenSong and VPL Bible files.');
       }
       return data;
     } finally {

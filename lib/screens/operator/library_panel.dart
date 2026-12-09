@@ -232,7 +232,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
                   selected: shown.isNotEmpty && shown.first.media == m.file,
                   label: m.title,
                   badge: background ? 'BG' : (m.isVideo ? _videoBadge(m.file) : null),
-                  badgeColor: background ? k.green : const Color(0xFFFF9F7A),
+                  badgeColor: background ? k.green : k.amber,
                   picture: m.isVideo
                       ? Stack(fit: StackFit.expand, children: [
                           if (p.videoThumbs[m.file] != null)

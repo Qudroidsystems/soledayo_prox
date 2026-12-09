@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../core/config.dart';
 
-/// "SOLEDAYO X PRO", animated: the X turns and settles in with a warm glow, the letters rise in one
+/// "SoleXpro", animated: the X turns and settles in with a warm glow, the letters rise in one
 /// after another while the spacing draws together, a gold line opens underneath, then a light passes
 /// across the name every few seconds and the X glows softly.
 ///
@@ -71,8 +71,8 @@ class _AnimatedLogoState extends State<AnimatedLogo> with TickerProviderStateMix
   Widget build(BuildContext context) {
     final s = widget.size;
     final base = widget.onDark ? Colors.white : const Color(0xFF111827);
-    const gold = Color(0xFFF7B84B);
-    const word = AppConfig.nameMain; // SOLEDAYO (then the X, then PRO)
+    final gold = base; // SoleXpro is black, white and greys only
+    const word = AppConfig.nameMain; // Sole (then the X, then pro)
     const end = AppConfig.nameEnd;
     return RepaintBoundary(
       child: AnimatedBuilder(
@@ -80,7 +80,7 @@ class _AnimatedLogoState extends State<AnimatedLogo> with TickerProviderStateMix
         builder: (_, __) {
           // ---- the letters
           final spread = 1 - _part(0.25, 0.95, Curves.easeInOutCubic); // 1 = wide apart, 0 = settled
-          final letterGap = s * (0.22 + 0.45 * spread);
+          final letterGap = s * (0.04 + 0.45 * spread);
           final letters = <Widget>[];
           for (var i = 0; i < word.length; i++) {
             final ch = word[i];
@@ -103,7 +103,7 @@ class _AnimatedLogoState extends State<AnimatedLogo> with TickerProviderStateMix
             ));
           }
 
-          // ---- "PRO" after the X: rises in last, a little smaller and bolder
+          // ---- "pro" after the X: rises in last, a little smaller and bolder
           final after = <Widget>[];
           for (var i = 0; i < end.length; i++) {
             final start = 0.5 + i * 0.05;
@@ -115,7 +115,7 @@ class _AnimatedLogoState extends State<AnimatedLogo> with TickerProviderStateMix
                 opacity: o,
                 child: Transform.translate(
                   offset: Offset(0, s * 0.45 * (1 - v)),
-                  child: Text(end[i], style: TextStyle(fontFamily: 'Poppins', fontSize: s * 0.82, fontWeight: FontWeight.w500, color: gold, height: 1.1)),
+                  child: Text(end[i], style: TextStyle(fontFamily: 'Poppins', fontSize: s, fontWeight: FontWeight.w500, color: gold.withValues(alpha: 0.7), height: 1.1)),
                 ),
               ),
             ));
@@ -130,7 +130,7 @@ class _AnimatedLogoState extends State<AnimatedLogo> with TickerProviderStateMix
             width: s * 0.95,
             height: s * 1.2,
             child: Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
-              // Warm glow behind the X.
+              // Soft glow behind the X.
               Container(
                 width: s * 1.6,
                 height: s * 1.6,
@@ -146,8 +146,8 @@ class _AnimatedLogoState extends State<AnimatedLogo> with TickerProviderStateMix
                   child: Transform.scale(
                     scale: 0.4 + 0.6 * xIn,
                     child: ShaderMask(
-                      shaderCallback: (r) => const LinearGradient(
-                        colors: [gold, Color(0xFFFFE3A3), Color(0xFF4FC3F7)],
+                      shaderCallback: (r) => LinearGradient(
+                        colors: [gold, gold.withValues(alpha: 0.8), gold.withValues(alpha: 0.5)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ).createShader(r),
@@ -162,9 +162,9 @@ class _AnimatedLogoState extends State<AnimatedLogo> with TickerProviderStateMix
           // ---- a light passing across the name (first second of every loop)
           Widget name = Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
             ...letters,
-            SizedBox(width: s * 0.3),
+            SizedBox(width: s * 0.04),
             mark,
-            SizedBox(width: s * 0.12),
+            SizedBox(width: s * 0.04),
             ...after,
           ]);
           final sweep = _loop.isAnimating ? (_loop.value * 4).clamp(0.0, 1.0) : (_in.value >= 1 ? 1.0 : _part(0.75, 1.0));
@@ -192,7 +192,7 @@ class _AnimatedLogoState extends State<AnimatedLogo> with TickerProviderStateMix
               height: math.max(1.5, s * 0.03),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(s),
-                gradient: LinearGradient(colors: [gold.withValues(alpha: 0), gold, const Color(0xFF4FC3F7).withValues(alpha: 0.9), gold.withValues(alpha: 0)]),
+                gradient: LinearGradient(colors: [gold.withValues(alpha: 0), gold, gold.withValues(alpha: 0.6), gold.withValues(alpha: 0)]),
               ),
             ),
             if (widget.tagline != null) ...[

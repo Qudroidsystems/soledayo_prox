@@ -66,7 +66,7 @@ class AiSlide {
   final String ref;
 }
 
-/// Xpro's link to SOLEDAYO Connect through the church server: the inbox of songs and announcements,
+/// SoleXpro's link to SOLEDAYO Connect through the church server: the inbox of songs and announcements,
 /// the team chat, the song titles the choir picks from, what is live (for phones following along),
 /// and the AI help. Works only when this laptop is signed in to the church server.
 class ConnectHub extends GetxService {

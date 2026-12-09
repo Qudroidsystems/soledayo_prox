@@ -20,7 +20,7 @@ import 'services/operator_link.dart';
 import 'services/connect_hub.dart';
 import 'data/models.dart';
 
-/// SOLEDAYO Xpro — church presentation software (songs, Bible, media, multi-screen output).
+/// SoleXpro — church presentation software (songs, Bible, media, multi-screen output).
 ///
 /// One app, two modes:
 ///  - operator: the console on the laptop (library, schedule, preview, live) and the network hub
@@ -39,10 +39,10 @@ Future<void> main(List<String> args) async {
     Get.put(OutputClient(role: led.isNotEmpty ? 'led' : (stage ? 'stage' : 'output'), name: DisplayWindow.screenLabel, ledId: led), permanent: true);
     runApp(ProxApp(mode: mode, stage: stage, led: led.isNotEmpty));
   } else {
-    await Get.putAsync(() => LicenseService().start(), permanent: true); // free trial and licence (SOLEDAYO Xpro website)
+    await Get.putAsync(() => LicenseService().start(), permanent: true); // free trial and licence (SoleXpro website)
     await Get.putAsync(() => OutputService().start(), permanent: true);
     await Get.putAsync(() => Account().start(), permanent: true); // church account and roles (optional)
-    await Get.putAsync(() => OperatorLink().start(), permanent: true); // joining another Xpro as a second operator
+    await Get.putAsync(() => OperatorLink().start(), permanent: true); // joining another SoleXpro as a second operator
     await Get.putAsync(() => Presenter().start(), permanent: true);
     await Get.putAsync(() => LedWall().start(), permanent: true); // LED wall layouts, zones and outputs
     // Verse detection: suggestions from what the preacher says; auto-preview puts them in the slide grid.

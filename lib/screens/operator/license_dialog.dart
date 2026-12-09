@@ -58,7 +58,7 @@ class LicenseBadge extends StatelessWidget {
   }
 }
 
-/// Activate a licence key, see the licence, or free this computer to move Xpro to another one.
+/// Activate a licence key, see the licence, or free this computer to move SoleXpro to another one.
 class LicenseDialog extends StatefulWidget {
   const LicenseDialog({super.key});
 
@@ -101,7 +101,7 @@ class _LicenseDialogState extends State<LicenseDialog> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Deactivate this computer?'),
-        content: const Text('Its place on the licence is freed so you can activate SOLEDAYO Xpro on another computer. '
+        content: const Text('Its place on the licence is freed so you can activate SoleXpro on another computer. '
             'This computer goes back to trial mode.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -145,7 +145,7 @@ class _LicenseDialogState extends State<LicenseDialog> {
                 row('Plan', '${s.planName}${s.seats > 0 ? ' · ${s.seats} computers' : ''}'),
                 row('Licence key', s.key),
                 if (s.updatesUntil.isNotEmpty) row('Updates until', s.updatesUntil),
-                if (s.needsCheck) Text('Xpro will confirm the licence the next time it is online.', style: TextStyle(color: k.amber, fontSize: 12)),
+                if (s.needsCheck) Text('SoleXpro will confirm the licence the next time it is online.', style: TextStyle(color: k.amber, fontSize: 12)),
                 const SizedBox(height: 8),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   CButton('Manage computers', icon: Icons.open_in_new_rounded, height: 36, onPressed: () => openInBrowser(l.accountUrl)),
@@ -190,7 +190,7 @@ class _LicenseDialogState extends State<LicenseDialog> {
               if (upd != null) ...[
                 const SizedBox(height: 14),
                 Row(children: [
-                  Expanded(child: Text('SOLEDAYO Xpro ${upd.$1} is available.', style: TextStyle(color: k.amber))),
+                  Expanded(child: Text('SoleXpro ${upd.$1} is available.', style: TextStyle(color: k.amber))),
                   if (upd.$2.isNotEmpty) CButton('Download', icon: Icons.download_rounded, height: 32, onPressed: () => openInBrowser(upd.$2)),
                 ]),
               ],

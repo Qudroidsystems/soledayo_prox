@@ -441,7 +441,7 @@ class LiveState {
   }
 
   /// Countdown for the stage display (and, if [timerOnMain], the main screen):
-  /// '' = none, 'x' = followed from SOLEDAYO X, 'prox' = Xpro's own countdown.
+  /// '' = none, 'x' = followed from SOLEDAYO X, 'prox' = SoleXpro's own countdown.
   final String timerSource;
   final String timerLabel; // "Sermon", "Service starts in"
   final String timerNext; // next segment in SOLEDAYO X

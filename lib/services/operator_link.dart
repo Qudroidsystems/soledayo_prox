@@ -43,7 +43,7 @@ class OperatorChat {
   final DateTime at;
 }
 
-/// This laptop joined to the main Xpro (the one with the screens) as a second operator.
+/// This laptop joined to the main SoleXpro (the one with the screens) as a second operator.
 ///
 /// The joined laptop keeps its own library, schedule and preview; going live, next / previous,
 /// clear, logo, black, backgrounds, name tags and stage messages are sent to the main laptop,

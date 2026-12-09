@@ -25,7 +25,7 @@ enum LicenseKind {
   unlicensed,
 }
 
-/// What this copy of Xpro may do, as the operator sees it.
+/// What this copy of SoleXpro may do, as the operator sees it.
 class LicenseStatus {
   const LicenseStatus(this.kind,
       {this.daysLeft = 0, this.licensee = '', this.planName = '', this.key = '', this.seats = 0, this.updatesUntil = '', this.needsCheck = false, this.note = ''});
@@ -97,7 +97,7 @@ class LicenseToken {
         seats: _int(p['seats']),
         updatesUntil: '${p['updates_until'] ?? ''}',
         needsCheck: now >= _int(p['check_by']),
-        note: now < until ? '' : 'Xpro has not reached the internet for a long time. Connect once to confirm the licence.',
+        note: now < until ? '' : 'SoleXpro has not reached the internet for a long time. Connect once to confirm the licence.',
       );
       return s;
     }
@@ -230,13 +230,13 @@ class LicenseService extends GetxService {
     final r = await _post('/activate', {'key': key, 'name': Platform.localHostname, ..._who});
     final token = '${r['token'] ?? ''}';
     final s = LicenseToken.judge(LicenseToken.read(token, _pk), machine: machine, now: _now);
-    if (s.kind != LicenseKind.licensed) throw const LicenseError(0, 'The website sent a licence this copy cannot check. Update SOLEDAYO Xpro.');
+    if (s.kind != LicenseKind.licensed) throw const LicenseError(0, 'The website sent a licence this copy cannot check. Update SoleXpro.');
     await _box.write(_kKey, s.key.isEmpty ? key : s.key);
     await _box.write(_kLicense, token);
     status.value = s;
   }
 
-  /// Frees this computer's place on the licence (to move Xpro to another computer).
+  /// Frees this computer's place on the licence (to move SoleXpro to another computer).
   Future<void> deactivate() async {
     final key = _box.read<String>(_kKey);
     if (key != null) await _post('/deactivate', {'key': key, ..._who});

@@ -136,7 +136,7 @@ class Presenter extends GetxService {
   Timer? _fade;
   bool _preparing = false;
 
-  // ---- timer: followed from SOLEDAYO X, or Xpro's own countdown ----
+  // ---- timer: followed from SOLEDAYO X, or SoleXpro's own countdown ----
   late final TimerLink timerLink = TimerLink(onChange: _changed);
 
   /// auto (SOLEDAYO X when it is running, else the countdown) | x | prox | off
@@ -1354,7 +1354,7 @@ class Presenter extends GetxService {
     _changed();
   }
 
-  /// Starts Xpro's own countdown ("Service starts in 5:00").
+  /// Starts SoleXpro's own countdown ("Service starts in 5:00").
   void startCountdown(Duration d, {String? label}) {
     if (label != null && label.trim().isNotEmpty) countdownLabel.value = label.trim();
     countdownSet.value = true;
@@ -1420,7 +1420,7 @@ class Presenter extends GetxService {
     if (!timerLink.connected) {
       _say('SOLEDAYO X is not connected');
     } else if (!timerLink.send(action, extra)) {
-      _say('SOLEDAYO X lets Xpro watch only: enter its PIN in Timer › SOLEDAYO X to control it from here');
+      _say('SOLEDAYO X lets SoleXpro watch only: enter its PIN in Timer › SOLEDAYO X to control it from here');
     }
   }
 
@@ -1466,7 +1466,7 @@ class Presenter extends GetxService {
       return false;
     }
     if (!timerLink.loadRundown(serviceName.value, items)) {
-      _say('SOLEDAYO X lets Xpro watch only: enter its PIN to send the rundown');
+      _say('SOLEDAYO X lets SoleXpro watch only: enter its PIN to send the rundown');
       return false;
     }
     _followedIndex = -1;
