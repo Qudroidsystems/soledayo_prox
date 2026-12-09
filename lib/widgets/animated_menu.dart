@@ -69,10 +69,13 @@ class _MenuRoute<T> extends PopupRoute<T> {
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) {
     final k = Cockpit.of(context);
     final below = screen.height - anchorRect.bottom - 12;
-    final h = math.min(maxHeight, math.max(160.0, below));
+    final above = anchorRect.top - 12;
+    // Near the bottom of the window: open upwards.
+    final up = below < 260 && above > below;
+    final h = math.min(maxHeight, math.max(160.0, up ? above : below));
     var left = alignRight ? anchorRect.right - width : anchorRect.left;
     left = left.clamp(8.0, math.max(8.0, screen.width - width - 8));
-    final origin = Alignment(((anchorRect.center.dx - left) / width) * 2 - 1, -1);
+    final origin = Alignment(((anchorRect.center.dx - left) / width) * 2 - 1, below < 260 && anchorRect.top - 12 > below ? 1 : -1);
     void close([T? v]) => Navigator.of(context).pop(v);
 
     final open = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
@@ -80,7 +83,8 @@ class _MenuRoute<T> extends PopupRoute<T> {
     return Stack(children: [
       Positioned(
         left: left,
-        top: anchorRect.bottom + 6,
+        top: up ? null : anchorRect.bottom + 6,
+        bottom: up ? screen.height - anchorRect.top + 6 : null,
         width: width,
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: h),
@@ -91,16 +95,16 @@ class _MenuRoute<T> extends PopupRoute<T> {
               builder: (_, child) => Transform(
                 alignment: origin,
                 transform: Matrix4.identity()
-                  ..translateByDouble(0.0, -10 * (1 - drop.value), 0.0, 1.0)
+                  ..translateByDouble(0.0, (up ? 10 : -10) * (1 - drop.value), 0.0, 1.0)
                   ..scaleByDouble(0.94 + 0.06 * drop.value, 0.86 + 0.14 * drop.value, 1.0, 1.0),
-                child: ClipRect(child: Align(alignment: Alignment.topCenter, heightFactor: open.value.clamp(0.0, 1.0), child: child)),
+                child: ClipRect(child: Align(alignment: up ? Alignment.bottomCenter : Alignment.topCenter, heightFactor: open.value.clamp(0.0, 1.0), child: child)),
               ),
               child: Glass(
                 radius: k.apple ? 14 : 10,
                 color: k.glass ? k.panel : null,
                 child: Material(
                   type: MaterialType.transparency,
-                  child: MenuStagger(animation: animation, child: Builder(builder: (c) => builder(c, close))),
+                  child: MenuStagger(animation: animation, child: SingleChildScrollView(child: Builder(builder: (c) => builder(c, close)))),
                 ),
               ),
             ),

@@ -58,6 +58,31 @@ class VerseListener extends GetxService {
   /// screen (live). Semantic matches never go live by themselves.
   final RxBool autoLive = true.obs;
 
+  /// A verse found from what the preacher says (a quote, a paraphrase, a well-known phrase):
+  /// 'ask' shows a card to put it up, 'auto' puts it up by itself (live when Auto-live is on),
+  /// 'off' only lists it in the matches.
+  final RxString phraseMode = Store.phraseMode.obs;
+  void setPhraseMode(String v) {
+    phraseMode.value = v;
+    Store.setPhraseMode(v);
+    if (v != 'ask') asks.clear();
+  }
+
+  /// Verses found from phrases, waiting for the operator (newest first).
+  final RxList<DetectedVerse> asks = <DetectedVerse>[].obs;
+  void ask(DetectedVerse v) {
+    asks.removeWhere((a) => a.ref.label == v.ref.label);
+    asks.insert(0, v);
+    if (asks.length > 3) asks.removeRange(3, asks.length);
+    Timer(const Duration(seconds: 40), () => asks.remove(v));
+  }
+
+  void dismissAsk(DetectedVerse v) => asks.remove(v);
+
+  /// The passage on the screens, so "verse 17" and "the next verse" follow it.
+  BibleRef? Function()? onScreen;
+  String _screenLabel = '';
+
   /// What to listen for: 'bible' (verses, Greek and Hebrew words) or 'songs' (what is being sung).
   final RxString mode = 'bible'.obs;
 
@@ -329,7 +354,7 @@ class VerseListener extends GetxService {
     if (mode.value == 'songs') {
       _rankSongs(_tail(text, 20), finished: isFinal);
     } else {
-      _detect(_tail(text, 30), finished: isFinal);
+      _detect(_tail(text, 30), finished: isFinal, phrase: words);
       if (isFinal) _greekHebrew(words, _tail(text, 24));
     }
   }
@@ -389,14 +414,24 @@ class VerseListener extends GetxService {
     return w.length <= n ? w.join(' ') : w.sublist(w.length - n).join(' ');
   }
 
-  void _detect(String text, {required bool finished}) {
+  /// [text]: the last 30 or so words. [phrase]: the phrase being heard now (the whole of it).
+  void _detect(String text, {required bool finished, String phrase = ''}) {
     final b = bible?.call();
-    for (final v in VerseDetector.references(text, context: _context)) {
-      // "John three…" may still become "John three sixteen": wait for the end of the phrase.
-      if (v.ref.from == null && !finished) continue;
+    // The operator put another passage on the screens: "verse 17" now means a verse of that one.
+    final screen = onScreen?.call();
+    if (screen != null && screen.label != _screenLabel) {
+      _screenLabel = screen.label;
+      _context = screen;
+    }
+    var spokeReference = false;
+    void found(DetectedVerse v) {
+      // "John 3…" may still become "John 3:16": wait for the end of the phrase.
+      if (v.ref.from == null && !finished) return;
+      final verses = b?.verses(v.ref) ?? const [];
+      if (b != null && verses.isEmpty) return; // no such verse: misheard
+      spokeReference = true;
       _context = v.ref;
       _offer(v);
-      final verses = b?.verses(v.ref) ?? const [];
       _consider([
         VerseCandidate(
           ref: v.ref,
@@ -408,6 +443,18 @@ class VerseListener extends GetxService {
         ),
       ], finished: true, ms: 0);
     }
+
+    // References with a book anywhere in the last words ("John 3:16", "Romans 8 and verse 28")…
+    for (final v in VerseDetector.references(text)) {
+      found(v);
+    }
+    // …and, in the phrase being said now, ones that lean on the passage being read: "verse 17",
+    // "chapter 4", and once the phrase is finished "the next verse".
+    if (phrase.trim().isNotEmpty) {
+      for (final v in VerseDetector.references(phrase, context: _context, relative: finished)) {
+        found(v);
+      }
+    }
     // Paraphrases and verses read from any version: ranked against every verse, about once a second.
     final now0 = DateTime.now();
     if (b != null && (finished || now0.difference(_lastRank).inMilliseconds > 1200)) {
@@ -416,14 +463,34 @@ class VerseListener extends GetxService {
       final r = ScriptureMatcher.of(b).rank(text, limit: 8);
       _consider(r, finished: finished, ms: sw.elapsedMilliseconds);
     }
+    // A finished phrase that is (close to) a verse: "all things work together for good",
+    // "no weapon formed against you shall prosper".
+    if (b != null && finished && !spokeReference && phraseMode.value != 'off') {
+      final v = phraseVerse(b, phrase);
+      if (v != null && !_onScreen(v.ref)) {
+        _offer(v);
+        _consider([
+          VerseCandidate(
+            ref: v.ref,
+            text: v.text,
+            confidence: v.confidence,
+            tier: v.how == 'quote' ? MatchTier.quote : MatchTier.semantic,
+            wordsMatched: v.heard.split(' ').length,
+            wordsHeard: v.heard.split(' ').length,
+          ),
+        ], finished: true, ms: 0);
+      }
+    }
     // Matching against every verse takes a moment, so read-aloud verses are checked every 2 seconds.
     final now = DateTime.now();
     if (b != null && now.difference(_lastQuoteCheck).inMilliseconds > 2000) {
       _lastQuoteCheck = now;
       for (final v in VerseDetector.quotes(b, text)) {
+        // The preacher reading the passage that is already up is not a new verse.
+        if (_onScreen(v.ref)) continue;
         _context = v.ref;
-        _offer(v);
         final verses = b.verses(v.ref);
+        _offer(DetectedVerse(v.ref, how: 'quote', heard: v.heard, confidence: 0.95, text: verses.isEmpty ? '' : verses.first.$2));
         _consider([
           VerseCandidate(
             ref: v.ref,
@@ -436,6 +503,55 @@ class VerseListener extends GetxService {
         ], finished: finished, ms: 0);
       }
     }
+  }
+
+  /// Whether [r] is within the passage on the screens.
+  bool _onScreen(BibleRef r) {
+    final s = onScreen?.call();
+    if (s == null || s.book != r.book || s.chapter != r.chapter) return false;
+    if (s.from == null) return true;
+    final from = r.from ?? 0;
+    return from >= s.from! && from <= (s.to ?? s.from!);
+  }
+
+  /// The verse a finished [phrase] quotes or paraphrases, when one stands out; null when unsure.
+  static DetectedVerse? phraseVerse(Bible b, String phrase) {
+    final said = phrase.trim();
+    if (said.isEmpty) return null;
+    // Close in meaning, weighed by what was said (a short line from a long verse still counts).
+    final r = ScriptureMatcher.of(b).rank(said, limit: 3, focus: 0.7, floor: 0.5);
+    if (r.isNotEmpty) {
+      final top = r.first;
+      final clear = r.length < 2 || top.confidence - r[1].confidence >= 0.1;
+      if (top.confidence >= 0.78 && clear) {
+        return DetectedVerse(top.ref, how: top.tier == MatchTier.quote ? 'quote' : 'phrase', heard: said, confidence: top.confidence, text: top.text);
+      }
+    }
+    // The exact words of one verse, too common to weigh ("the Lord is my shepherd").
+    var plain = Bible.plain(said).split(' ').where((w) => w.isNotEmpty).toList();
+    if (plain.length > 14) plain = plain.sublist(plain.length - 14);
+    if (plain.length < 5) return null;
+    // Every 5-word stretch that has two words that carry meaning ("and he said the lord is" has one).
+    final grams = <String>[
+      for (var at = 0; at + 5 <= plain.length; at++)
+        if (ScriptureMatcher.words(plain.sublist(at, at + 5).join(' ')).length >= 2) plain.sublist(at, at + 5).join(' '),
+    ];
+    if (grams.isEmpty) return null;
+    // The verse with the most of them holds the longest stretch of what was said.
+    final count = <String, (BibleRef, int)>{};
+    for (final e in b.phraseHits(grams).entries) {
+      if (e.value.length > 5) continue; // too common to say which verse
+      for (final r in e.value) {
+        final had = count[r.label];
+        count[r.label] = (r, (had?.$2 ?? 0) + 1);
+      }
+    }
+    if (count.isEmpty) return null;
+    final ranked = count.values.toList()..sort((x, y) => y.$2.compareTo(x.$2));
+    if (ranked.length > 1 && ranked[1].$2 == ranked.first.$2) return null; // two verses say it: unsure
+    final ref = ranked.first.$1;
+    final v = b.verses(ref);
+    return DetectedVerse(ref, how: 'quote', heard: said, confidence: 0.9, text: v.isEmpty ? '' : v.first.$2);
   }
 
   void _offer(DetectedVerse v) {
@@ -458,6 +574,7 @@ class VerseListener extends GetxService {
   }
 
   void clear() {
+    asks.clear();
     suggestions.clear();
     candidates.clear();
     songCandidates.clear();

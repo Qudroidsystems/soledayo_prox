@@ -868,6 +868,15 @@ class Presenter extends GetxService {
     _say('${v.abbr} removed');
   }
 
+  /// The Bible passage on the screens now (the live slide's verses), or null.
+  BibleRef? get liveVerse {
+    final i = liveSlide.value;
+    if (i < 0 || i >= liveSlides.length) return null;
+    final g = liveSlides[i].group;
+    if (g.isEmpty || !RegExp(r'\d+:\d+').hasMatch(g)) return null;
+    return BibleRef.parse(g);
+  }
+
   /// Shows a Bible passage in the slide grid (and remembers it in "Recent"). [live]: put its first slide on the screens.
   void showPassage(BibleRef ref, {bool live = false}) {
     if (!_may('bible.show', 'showing Bible passages')) return;

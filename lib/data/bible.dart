@@ -248,6 +248,38 @@ class Bible {
   /// Verses whose words contain [phrase] (already [plain]), first [limit].
   List<BibleRef> findPhrase(String phrase, {int limit = 3}) {
     if (phrase.split(' ').length < 4) return const [];
+    _plainVerses();
+    final out = <BibleRef>[];
+    final all = _plain!;
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].contains(phrase)) {
+        final (b, c, v) = _plainRefs[i];
+        out.add(BibleRef(book: b, chapter: c, from: v));
+        if (out.length >= limit) break;
+      }
+    }
+    return out;
+  }
+
+  /// For each of [grams] (plain lower-case words), up to [cap] verses that contain it, in one pass.
+  Map<String, List<BibleRef>> phraseHits(List<String> grams, {int cap = 6}) {
+    _plainVerses();
+    final out = {for (final g in grams) g: <BibleRef>[]};
+    final all = _plain!;
+    for (var i = 0; i < all.length; i++) {
+      final t = all[i];
+      for (final g in grams) {
+        final list = out[g]!;
+        if (list.length < cap && t.contains(g)) {
+          final (b, c, v) = _plainRefs[i];
+          list.add(BibleRef(book: b, chapter: c, from: v));
+        }
+      }
+    }
+    return out;
+  }
+
+  void _plainVerses() {
     if (_plain == null) {
       final list = <String>[];
       for (var b = 0; b < _books.length; b++) {
@@ -260,16 +292,6 @@ class Bible {
       }
       _plain = list;
     }
-    final out = <BibleRef>[];
-    final all = _plain!;
-    for (var i = 0; i < all.length; i++) {
-      if (all[i].contains(phrase)) {
-        final (b, c, v) = _plainRefs[i];
-        out.add(BibleRef(book: b, chapter: c, from: v));
-        if (out.length >= limit) break;
-      }
-    }
-    return out;
   }
 
   /// Verses containing every word of [query] ("love neighbour"), first [limit] in Bible order.

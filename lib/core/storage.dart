@@ -51,6 +51,9 @@ class Store {
   static Future<void> setDeepgramKey(String v) => _box.write('deepgram_key', v.trim());
   static String get deepgramModel => _box.read<String>('deepgram_model') ?? 'nova-3';
   static Future<void> setDeepgramModel(String v) => _box.write('deepgram_model', v);
+  /// A verse found from a phrase the preacher says: 'ask' (default), 'auto' or 'off'.
+  static String get phraseMode => _box.read<String>('phrase_mode') ?? 'ask';
+  static Future<void> setPhraseMode(String v) => _box.write('phrase_mode', v);
   static String get transcribeLanguage => _box.read<String>('transcribe_language') ?? 'en';
   static Future<void> setTranscribeLanguage(String v) => _box.write('transcribe_language', v);
 
@@ -87,10 +90,6 @@ class Store {
   }
 
   static Future<void> setPin(String v) => _box.write(_pin, v);
-
-  /// NDI output on: opened again when SoleXpro starts.
-  static bool get ndiOn => _box.read<bool>('ndi_on') ?? false;
-  static Future<void> setNdiOn(bool v) => _box.write('ndi_on', v);
 
   static int get background => _box.read<int>(_background) ?? 0;
   static Future<void> setBackground(int v) => _box.write(_background, v);

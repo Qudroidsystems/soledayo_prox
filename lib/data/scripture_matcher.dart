@@ -137,7 +137,8 @@ class ScriptureMatcher {
   /// word was chosen, uses more.
   List<VerseCandidate> rank(String heard, {int limit = 8, double floor = 0.34, double focus = 0.4}) {
     final q = words(heard);
-    if (q.length < 3) return const [];
+    // Two rare words are enough ("Christ … strengtheneth"); hits below still needs both.
+    if (q.length < 2) return const [];
     final distinct = q.toSet();
     final qMass = distinct.fold<double>(0, (a, x) => a + (_idf[x] ?? 0));
     if (qMass <= 0) return const [];
@@ -169,7 +170,11 @@ class ScriptureMatcher {
     for (final (id, s) in scored.take(40)) {
       final t = _tokens[id];
       final vp = {for (var i = 0; i + 1 < t.length; i++) '${t[i]} ${t[i + 1]}'};
-      final inOrder = vp.isEmpty ? 0.0 : pairs.where(vp.contains).length / vp.length;
+      // Words side by side in both: as a share of the verse, and (for a short quote) of what was said.
+      final same = pairs.where(vp.contains).length;
+      final verseOrder = vp.isEmpty ? 0.0 : same / vp.length;
+      final saidOrder = pairs.isEmpty ? 0.0 : same / pairs.length;
+      final inOrder = (1 - focus) * verseOrder + focus * saidOrder;
       final c = (s * 0.8 + inOrder * 0.35).clamp(0.0, 0.97);
       if (c < floor) continue;
       final (b, ch, v) = _refs[id];

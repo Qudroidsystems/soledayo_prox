@@ -104,7 +104,7 @@ class _DetectPanelState extends State<DetectPanel> {
               icon: Icons.bolt_rounded,
               live: true,
               selected: l.autoLive.value,
-              tooltip: 'Spoken references ("John three sixteen") and Greek or Hebrew words go straight to the screens',
+              tooltip: 'Spoken references ("John three sixteen", "verse 17", "the next verse") and Greek or Hebrew words go straight to the screens',
               onTap: () => l.autoLive.toggle(),
             ),
             StudioChip(
@@ -113,6 +113,37 @@ class _DetectPanelState extends State<DetectPanel> {
               selected: l.autoPreview.value,
               tooltip: 'Show each verse found in the slides straight away (never live)',
               onTap: () => l.autoPreview.toggle(),
+            ),
+            // A verse found from a phrase ("all things work together for good"): ask, or put it up.
+            Builder(
+              builder: (anchor) => StudioChip(
+                label: 'Phrases · ${_phraseModes.firstWhere((m) => m.$1 == l.phraseMode.value, orElse: () => _phraseModes.first).$2}',
+                icon: Icons.format_quote_rounded,
+                selected: l.phraseMode.value != 'off',
+                tooltip: 'When the preacher quotes or paraphrases a verse without giving the reference',
+                onTap: () => showAnimatedMenu<String>(
+                  anchor: anchor,
+                  width: 300,
+                  builder: (context, close) {
+                    var i = 0;
+                    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      const MenuHeading('Verses from phrases'),
+                      for (final (id, name, about) in _phraseModes)
+                        MenuItemRow(
+                          index: i++,
+                          title: name,
+                          subtitle: about,
+                          checked: l.phraseMode.value == id,
+                          onTap: () {
+                            l.setPhraseMode(id);
+                            close(id);
+                          },
+                        ),
+                      const SizedBox(height: 4),
+                    ]);
+                  },
+                ),
+              ),
             ),
           ] else
             StudioChip(
@@ -571,3 +602,10 @@ class _Percent extends StatelessWidget {
         ),
       );
 }
+
+/// Live detection › Phrases: (id, name, what happens).
+const _phraseModes = [
+  ('ask', 'Ask first', 'A card asks before the verse goes up'),
+  ('auto', 'Show automatically', 'Goes live when Auto-live is on and the match is sure; otherwise to the slides'),
+  ('off', 'Off', 'Only listed in the matches'),
+];
