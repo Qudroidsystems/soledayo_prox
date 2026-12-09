@@ -52,6 +52,8 @@ flutter:
     - assets/logos/
     - assets/images/
     - assets/bible/
+    - assets/bible/strongs/
+    - assets/bible/versions/
 
   fonts:
     - family: Poppins

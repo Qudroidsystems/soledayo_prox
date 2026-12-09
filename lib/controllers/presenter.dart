@@ -3,8 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
+import 'bible_style.dart';
 import '../core/config.dart';
 import '../core/storage.dart';
 import '../data/bible.dart';
@@ -24,6 +27,8 @@ import '../services/presentation_import.dart';
 import '../services/timer_link.dart';
 import '../services/video_tools.dart';
 import '../widgets/motion_background.dart';
+import '../widgets/word_study.dart';
+import '../data/strongs.dart';
 import 'account.dart';
 import 'led_wall.dart';
 
@@ -190,6 +195,7 @@ class Presenter extends GetxService {
   LibraryDb? _db;
 
   Future<Presenter> start() async {
+    BibleStyle.to.onChanged = _changed; // FS / LT, background and text animation reach the screens at once
     pin.value = Store.pin;
     transition.value = Store.transition;
     videoVolume.value = Store.videoVolume;
@@ -421,6 +427,21 @@ class Presenter extends GetxService {
     return n;
   }
 
+  /// Copies pictures / videos into the library and returns them (for backgrounds chosen from a file).
+  Future<List<MediaItem>> importMediaFiles(List<String> paths) async {
+    if (!_may('media.manage', 'adding media')) return const [];
+    final out = <MediaItem>[];
+    for (final p in paths) {
+      try {
+        out.add(await MediaStore.importFile(p));
+      } catch (e) {
+        _say('$e');
+      }
+    }
+    await refreshMedia();
+    return out;
+  }
+
   Future<void> deleteMedia(MediaItem m) async {
     if (!_may('media.manage', 'deleting media')) return;
     await MediaStore.delete(m.file);
@@ -504,9 +525,13 @@ class Presenter extends GetxService {
 
   /// The look of an item: its own theme, else the default for songs or scriptures.
   SlideTheme themeFor(ScheduleItem? item) {
-    if (item?.themeId != null) return themeById(item!.themeId);
-    return themeById(item?.kind == ScheduleKind.scripture ? scriptureThemeId.value : songThemeId.value);
+    final t = item?.themeId != null ? themeById(item!.themeId) : themeById(item?.kind == ScheduleKind.scripture ? scriptureThemeId.value : songThemeId.value);
+    // Scripture follows the Bible toolbar: full screen or lower third, background, text animation.
+    return item?.kind == ScheduleKind.scripture ? BibleStyle.to.apply(t) : t;
   }
+
+  /// Sends the live state to the screens again (after a Bible toolbar setting changed).
+  void refreshScreens() => _changed();
 
   /// Gives the item in the slide grid its own theme (null = back to the default).
   void setShowingTheme(int? themeId) {
@@ -639,6 +664,7 @@ class Presenter extends GetxService {
       bibleError.value = 'Could not load the KJV Bible: $e';
       return;
     }
+    await _installBundledVersions();
     bibleVersions.assignAll([BibleVersion.kjv, ...await BibleStore.list()]);
     parallelLayout.value = Store.bibleLayout == 'columns' ? 'columns' : 'stacked';
     await chooseBible(Store.bibleVersion, save: false);
@@ -652,6 +678,27 @@ class Presenter extends GetxService {
   }
 
   static bool _same(String a, String b) => a.toUpperCase() == b.toUpperCase();
+
+  /// Public-domain versions that come with SoleXpro (ASV, Darby, YLT): saved like added versions
+  /// the first time, so they can be chosen, shown in parallel and removed like any other.
+  static const bundledVersions = ['ASV', 'DBY', 'YLT'];
+
+  Future<void> _installBundledVersions() async {
+    try {
+      final have = {for (final v in await BibleStore.list()) v.abbr.toUpperCase()};
+      final removed = Store.removedBundledBibles;
+      for (final abbr in bundledVersions) {
+        if (have.contains(abbr) || removed.contains(abbr)) continue;
+        final bytes = (await rootBundle.load('assets/bible/versions/$abbr.json.gz')).buffer.asUint8List();
+        final data = await compute(_decodeBundled, bytes);
+        await BibleStore.save(data);
+      }
+    } catch (e) {
+      debugPrint('Bundled Bible versions: $e');
+    }
+  }
+
+  static BibleData _decodeBundled(Uint8List gz) => BibleData.fromJson(jsonDecode(utf8.decode(GZipCodec().decode(gz))) as Map);
 
   BibleVersion? _version(String abbr) {
     for (final v in bibleVersions) {
@@ -765,6 +812,7 @@ class Presenter extends GetxService {
     final key = abbr.toUpperCase();
     await BibleStore.remove(v.abbr);
     _bibles.remove(key);
+    if (bundledVersions.contains(key)) Store.setRemovedBundledBibles({...Store.removedBundledBibles, key}.toList());
     bibleVersions.removeWhere((e) => !e.builtIn && e.abbr.toUpperCase() == key);
     if (bible.value?.translation.toUpperCase() == key) await chooseBible('KJV');
     if (isParallel(v.abbr)) {
@@ -785,6 +833,19 @@ class Presenter extends GetxService {
     if (recentRefs.length > 10) recentRefs.removeRange(10, recentRefs.length);
     Store.setRecentRefs(recentRefs.toList());
     if (live) goLiveShowing(0);
+  }
+
+  /// A Greek or Hebrew word study as a slide (from a Strong's tag or a word heard in the sermon).
+  void showWordStudy(StrongsEntry e, {bool live = false}) {
+    if (!_may('bible.show', 'showing Bible passages')) return;
+    showScripture(WordStudy.title(e), [SlideData(group: WordStudy.title(e), text: WordStudy.encode(e))]);
+    if (live) goLiveShowing(0);
+  }
+
+  /// Takes a word study off the screen (back to the text being shown before, or clear).
+  void clearWordStudy() {
+    final live = liveItem.value;
+    if (live != null && live.slides.isNotEmpty && WordStudy.isWordStudy(live.slides.first.text) && !clearText.value) toggleClearText();
   }
 
   void setVersesPerSlide(int n) {

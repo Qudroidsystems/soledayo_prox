@@ -40,6 +40,10 @@ class Store {
   static const _bibleParallel = 'bible_parallel_versions';
   static const _bibleLayout = 'bible_parallel_layout';
 
+  /// Bundled Bible versions (ASV, DBY, YLT) the operator removed: not installed again.
+  static Set<String> get removedBundledBibles => {for (final x in (_box.read<List>('removed_bundled_bibles') ?? const [])) '$x'};
+  static Future<void> setRemovedBundledBibles(List<String> v) => _box.write('removed_bundled_bibles', v);
+
   /// The console look: cockpit-dark | cockpit-light | apple-light | apple-dark.
   static String get themeName => _box.read<String>(_theme) ?? 'cockpit-dark';
   static Future<void> setThemeName(String v) => _box.write(_theme, v);

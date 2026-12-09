@@ -13,6 +13,10 @@ import '../../data/models.dart';
 import '../../services/bible_store.dart';
 import '../../services/file_chooser.dart';
 import '../../widgets/cockpit_widgets.dart';
+import '../../controllers/bible_style.dart';
+import '../../data/strongs.dart';
+import 'bible_popovers.dart';
+import 'theme_editor.dart';
 
 /// The Bible lookup, built from what works in ProPresenter, EasyWorship and FreeShow:
 ///  - type freely: "jn 3 16", "1 cor 13:4-7", "ps 23" — results appear as you type, no Go button
@@ -293,21 +297,93 @@ class _BiblePanelState extends State<BiblePanel> {
   @override
   Widget build(BuildContext context) {
     final k = Cockpit.of(context);
+    final st = BibleStyle.to;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      TextField(
-        controller: _ctl,
-        focusNode: _focus,
-        onChanged: _onChanged,
-        style: AppFonts.readout(k.text, size: 15, weight: FontWeight.w500),
-        decoration: InputDecoration(
-          isDense: true,
-          prefixIcon: const Icon(Icons.menu_book_outlined, size: 20),
-          hintText: 'jn 3 16 · 1 cor 13:4-7 · ps 23 · words',
-          suffixIcon: _ctl.text.isEmpty
-              ? null
-              : IconButton(tooltip: 'Clear (Esc)', icon: const Icon(Icons.close_rounded, size: 18), onPressed: () => _setText('')),
-        ),
+      // ---- toolbar: Books · Strong's · dual · background · theme · fx · versions · more
+      SizedBox(
+        height: 32,
+        child: Row(children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Obx(() {
+                final versions = p.bibleVersions.toList();
+                final main = p.bible.value?.translation ?? 'KJV';
+                return Row(children: [
+                  ToolIcon(icon: Icons.grid_view_rounded, label: 'Books', tooltip: 'All the books', onTap: () => _setText('')),
+                  const SizedBox(width: 6),
+                  ToolIcon(
+                    icon: Icons.translate_rounded,
+                    tooltip: st.strongs.value ? 'Hide Strong\'s numbers' : 'Show Strong\'s Greek and Hebrew numbers (KJV)',
+                    on: st.strongs.value,
+                    onTap: _toggleStrongs,
+                  ),
+                  const SizedBox(width: 6),
+                  const _DualButton(),
+                  const SizedBox(width: 6),
+                  Builder(
+                    builder: (c) => ToolIcon(
+                      icon: Icons.image_outlined,
+                      tooltip: 'Bible background: colour, gradient, picture or video',
+                      on: !st.background.isTheme,
+                      onTap: () => showBibleBackground(c),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const _ThemeButton(),
+                  const SizedBox(width: 6),
+                  Builder(
+                    builder: (c) => ToolIcon(
+                      icon: Icons.animation_rounded,
+                      label: 'fx',
+                      tooltip: 'Text animation: word by word and more',
+                      on: st.animation.value.on,
+                      onTap: () => showTextAnimation(c),
+                    ),
+                  ),
+                  Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 8), color: k.line),
+                  for (final v in versions) ...[
+                    _VersionTab(abbr: v.abbr, name: v.name, selected: v.abbr.toUpperCase() == main.toUpperCase(), onTap: () => p.chooseBible(v.abbr)),
+                    const SizedBox(width: 4),
+                  ],
+                ]);
+              }),
+            ),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Bible versions',
+            color: k.panel,
+            icon: Icon(Icons.expand_more_rounded, size: 18, color: k.muted),
+            onSelected: (v) {
+              if (v == 'add') showAddBibleVersion(context);
+              if (v == 'remove') _removeVersion(context);
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'add', child: Text('Add a Bible version…', style: TextStyle(color: k.text))),
+              PopupMenuItem(value: 'remove', child: Text('Remove a version…', style: TextStyle(color: k.text))),
+            ],
+          ),
+        ]),
       ),
+      const SizedBox(height: 8),
+      // ---- header: where you are, Books, Import, the version's name
+      Obx(() {
+        final b = p.bible.value;
+        final title = switch (_mode) {
+          _Mode.chapter when _book >= 0 => '${BibleBooks.names[_book]} $_chapter',
+          _Mode.chapters when _book >= 0 => BibleBooks.names[_book],
+          _Mode.words => 'Search results · ${_hits.length}',
+          _ => 'Books',
+        };
+        return Row(children: [
+          Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontSize: 14, fontWeight: FontWeight.w700))),
+          TextButton(onPressed: () => showAddBibleVersion(context), child: Text('Import', style: TextStyle(color: k.text, fontSize: 12))),
+          Flexible(
+            child: Text(b == null ? '' : _versionName(b.translation),
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 11)),
+          ),
+        ]);
+      }),
       // ---- book suggestions while typing
       AnimatedSize(
         duration: const Duration(milliseconds: 160),
@@ -327,30 +403,13 @@ class _BiblePanelState extends State<BiblePanel> {
               )
             : const SizedBox(width: double.infinity),
       ),
-      const SizedBox(height: 6),
-      Row(children: [
-        const Expanded(
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: _VersionBar()),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text('Verses / slide ', style: TextStyle(color: k.muted, fontSize: 12)),
-        Obx(() => SegmentedButton<int>(
-              showSelectedIcon: false,
-              style: const ButtonStyle(visualDensity: VisualDensity.compact, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-              segments: const [ButtonSegment(value: 1, label: Text('1')), ButtonSegment(value: 2, label: Text('2')), ButtonSegment(value: 3, label: Text('3'))],
-              selected: {p.versesPerSlide.value},
-              onSelectionChanged: (s) => p.setVersesPerSlide(s.first),
-            )),
-      ]),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_message!, style: TextStyle(color: k.muted, fontSize: 12))),
-      const SizedBox(height: 8),
+      const SizedBox(height: 6),
       Expanded(
         child: Obx(() {
           if (p.bibleError.value != null) return Center(child: Text(p.bibleError.value!, style: TextStyle(color: k.red)));
           final b = p.bible.value;
+          st.strongs.value;
           if (b == null) {
             return Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: k.cyan)));
           }
@@ -373,10 +432,71 @@ class _BiblePanelState extends State<BiblePanel> {
           );
         }),
       ),
-      const SizedBox(height: 4),
-      Text('Enter: show · ⌘/Ctrl+Enter: live · Shift-click: more verses · double-click: live',
-          textAlign: TextAlign.center, style: AppFonts.label(k.muted, size: 9.5)),
+      const SizedBox(height: 8),
+      // ---- bottom bar: version · search · previous / next · FS / link / LT · send live
+      Row(children: [
+        const _MainVersionMenu(),
+        const SizedBox(width: 6),
+        Expanded(
+          child: SizedBox(
+            height: 34,
+            child: TextField(
+              controller: _ctl,
+              focusNode: _focus,
+              onChanged: _onChanged,
+              style: TextStyle(color: k.text, fontSize: 13),
+              decoration: InputDecoration(
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                hintText: 'John 3:16 or keyword search…',
+                suffixIcon: _ctl.text.isEmpty
+                    ? null
+                    : IconButton(tooltip: 'Clear (Esc)', icon: const Icon(Icons.close_rounded, size: 16), onPressed: () => _setText('')),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        ToolIcon(icon: Icons.chevron_left_rounded, tooltip: 'Previous verse', onTap: () => _step(-1)),
+        const SizedBox(width: 4),
+        ToolIcon(icon: Icons.chevron_right_rounded, tooltip: 'Next verse', onTap: () => _step(1)),
+        const SizedBox(width: 6),
+        Obx(() => Row(mainAxisSize: MainAxisSize.min, children: [
+              ToolIcon(icon: Icons.crop_landscape_rounded, label: 'FS', tooltip: 'Full screen scripture', on: st.layout.value == 'fs', onTap: () => st.setLayout('fs')),
+              const SizedBox(width: 4),
+              ToolIcon(
+                icon: st.linked.value ? Icons.link_rounded : Icons.link_off_rounded,
+                tooltip: st.linked.value ? 'Linked: full screen and lower third share one background' : 'Not linked: each has its own background',
+                on: st.linked.value,
+                onTap: st.toggleLinked,
+              ),
+              const SizedBox(width: 4),
+              ToolIcon(icon: Icons.call_to_action_outlined, label: 'LT', tooltip: 'Lower third scripture', on: st.layout.value == 'lt', onTap: () => st.setLayout('lt')),
+            ])),
+        const SizedBox(width: 6),
+        ToolIcon(icon: Icons.arrow_upward_rounded, tooltip: 'Send to the screens (⌘/Ctrl+Enter)', on: true, onTap: () => _submit(live: true)),
+      ]),
     ]);
+  }
+
+  String _versionName(String abbr) {
+    for (final v in p.bibleVersions) {
+      if (v.abbr.toUpperCase() == abbr.toUpperCase()) return v.name;
+    }
+    return abbr;
+  }
+
+  Future<void> _toggleStrongs() async {
+    final st = BibleStyle.to;
+    st.toggleStrongs();
+    if (st.strongs.value && Strongs.loaded == null) {
+      try {
+        await Strongs.load();
+      } catch (e) {
+        p.say('Could not load Strong\'s numbers: $e');
+      }
+      if (mounted) setState(() {});
+    }
   }
 
   /// Recent passages, then every book (Old and New Testament).
@@ -474,6 +594,7 @@ class _BiblePanelState extends State<BiblePanel> {
                 key: from == v ? _firstSelected : null,
                 number: v,
                 text: text,
+                strongs: _strongsFor(b, v),
                 selected: from != null && v >= from && v <= (to ?? from),
                 onTap: () => _select(v, extend: HardwareKeyboard.instance.isShiftPressed),
                 onDoubleTap: () {
@@ -485,6 +606,15 @@ class _BiblePanelState extends State<BiblePanel> {
         ),
       ),
     ]);
+  }
+
+  /// The KJV verse tagged with Strong's numbers, when they are switched on.
+  List<StrongsToken>? _strongsFor(Bible b, int v) {
+    if (!BibleStyle.to.strongs.value || b.translation.toUpperCase() != 'KJV') return null;
+    final s = Strongs.loaded;
+    if (s == null) return null;
+    final t = s.verse(_book, _chapter, v);
+    return t.isEmpty ? null : t;
   }
 
   Widget _wordsView(Cockpit k) {
@@ -558,8 +688,9 @@ class _Chip extends StatelessWidget {
 
 /// One verse in the chapter list or the word-search results.
 class _VerseRow extends StatelessWidget {
-  const _VerseRow({super.key, required this.number, required this.text, required this.selected, required this.onTap, required this.onDoubleTap, this.label});
+  const _VerseRow({super.key, required this.number, required this.text, required this.selected, required this.onTap, required this.onDoubleTap, this.label, this.strongs});
 
+  final List<StrongsToken>? strongs;
   final int? number;
   final String? label;
   final String text;
@@ -590,7 +721,32 @@ class _VerseRow extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 if (label != null) Text(label!, style: TextStyle(color: k.cyan, fontSize: 11, fontWeight: FontWeight.w700)),
-                Text(text, style: TextStyle(color: k.text, fontSize: 13, height: 1.35)),
+                if (strongs == null)
+                  Text(text, style: TextStyle(color: k.text, fontSize: 13, height: 1.35))
+                else
+                  Text.rich(
+                    TextSpan(style: TextStyle(color: k.text, fontSize: 13, height: 1.5), children: [
+                      for (final t in strongs!) ...[
+                        TextSpan(text: t.text),
+                        for (final n in t.numbers)
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.top,
+                            child: Builder(
+                              builder: (c) => GestureDetector(
+                                onTap: () => showStrongsCard(c, n),
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.click,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(left: 2),
+                                    child: Text(n, style: TextStyle(color: k.muted, fontSize: 9, fontWeight: FontWeight.w700, decoration: TextDecoration.underline, decorationColor: k.line)),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ]),
+                  ),
               ]),
             ),
           ]),
@@ -604,8 +760,48 @@ class _VerseRow extends StatelessWidget {
 
 /// The version menus beside the reference box: the main version, and up to three more shown
 /// with it on each slide (parallel), one under another or side by side.
-class _VersionBar extends StatelessWidget {
-  const _VersionBar();
+/// The main Bible version, in the bottom bar.
+class _MainVersionMenu extends StatelessWidget {
+  const _MainVersionMenu();
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final p = Presenter.to;
+    return Obx(() {
+      final main = p.bible.value?.translation ?? 'KJV';
+      final versions = p.bibleVersions.toList();
+      final loading = p.bibleLoading.value;
+      bool same(String a, String b) => a.toUpperCase() == b.toUpperCase();
+      return PopupMenuButton<String>(
+        tooltip: 'Bible version',
+        onSelected: (v) async {
+          if (v == '+add') return showAddBibleVersion(context);
+          if (v == '+remove') return _removeVersion(context);
+          await p.chooseBible(v);
+        },
+        itemBuilder: (_) => [
+          for (final v in versions) CheckedPopupMenuItem<String>(value: v.abbr, checked: same(v.abbr, main), child: _VersionName(v)),
+          const PopupMenuDivider(),
+          const PopupMenuItem<String>(
+            value: '+add',
+            child: Row(children: [Icon(Icons.add_rounded, size: 18), SizedBox(width: 8), Text('Add a Bible version…')]),
+          ),
+          if (versions.any((v) => !v.builtIn))
+            const PopupMenuItem<String>(
+              value: '+remove',
+              child: Row(children: [Icon(Icons.delete_outline_rounded, size: 18), SizedBox(width: 8), Text('Remove a version…')]),
+            ),
+        ],
+        child: _Pill(label: main, color: k.text, loading: loading),
+      );
+    });
+  }
+}
+
+/// Dual: show one or more other versions on the same slide, stacked or side by side.
+class _DualButton extends StatelessWidget {
+  const _DualButton();
 
   @override
   Widget build(BuildContext context) {
@@ -616,80 +812,122 @@ class _VersionBar extends StatelessWidget {
       final parallel = [for (final o in p.parallelBibles) o.translation];
       final layout = p.parallelLayout.value;
       final versions = p.bibleVersions.toList();
-      final loading = p.bibleLoading.value;
       bool same(String a, String b) => a.toUpperCase() == b.toUpperCase();
-      return Row(mainAxisSize: MainAxisSize.min, children: [
-        PopupMenuButton<String>(
-          tooltip: 'Bible version',
-          onSelected: (v) => _onMain(context, v),
-          itemBuilder: (_) => [
-            for (final v in versions)
-              CheckedPopupMenuItem<String>(
-                value: v.abbr,
-                checked: same(v.abbr, main),
-                child: _VersionName(v),
-              ),
-            const PopupMenuDivider(),
+      return PopupMenuButton<String>(
+        tooltip: parallel.isEmpty ? 'Dual: show a second version with $main' : 'Showing $main + ${parallel.join(' + ')}',
+        color: k.panel,
+        onSelected: (v) {
+          switch (v) {
+            case '+add':
+              showAddBibleVersion(context);
+            case '+none':
+              p.clearParallel();
+            case '+stacked':
+              p.setParallelLayout('stacked');
+            case '+columns':
+              p.setParallelLayout('columns');
+            default:
+              p.toggleParallel(v);
+          }
+        },
+        itemBuilder: (_) => [
+          PopupMenuItem<String>(enabled: false, child: Text('Show with $main', style: TextStyle(color: k.muted, fontSize: 12))),
+          for (final v in versions)
+            if (!same(v.abbr, main))
+              CheckedPopupMenuItem<String>(value: v.abbr, checked: parallel.any((a) => same(a, v.abbr)), child: _VersionName(v)),
+          if (versions.length < 2)
             const PopupMenuItem<String>(
               value: '+add',
               child: Row(children: [Icon(Icons.add_rounded, size: 18), SizedBox(width: 8), Text('Add a Bible version…')]),
             ),
-            if (versions.any((v) => !v.builtIn))
-              const PopupMenuItem<String>(
-                value: '+remove',
-                child: Row(children: [Icon(Icons.delete_outline_rounded, size: 18), SizedBox(width: 8), Text('Remove a version…')]),
-              ),
+          const PopupMenuDivider(),
+          CheckedPopupMenuItem<String>(value: '+stacked', checked: layout != 'columns', child: const Text('One under another')),
+          CheckedPopupMenuItem<String>(value: '+columns', checked: layout == 'columns', child: const Text('Side by side')),
+          if (parallel.isNotEmpty) ...[
+            const PopupMenuDivider(),
+            PopupMenuItem<String>(value: '+none', child: Text('Show only $main')),
           ],
-          child: _Pill(label: main, color: k.cyan, loading: loading),
-        ),
-        const SizedBox(width: 4),
-        PopupMenuButton<String>(
-          tooltip: 'Show other versions with it (parallel)',
-          onSelected: (v) {
-            switch (v) {
-              case '+add':
-                showAddBibleVersion(context);
-              case '+none':
-                p.clearParallel();
-              case '+stacked':
-                p.setParallelLayout('stacked');
-              case '+columns':
-                p.setParallelLayout('columns');
-              default:
-                p.toggleParallel(v);
-            }
-          },
-          itemBuilder: (_) => [
-            for (final v in versions)
-              if (!same(v.abbr, main))
-                CheckedPopupMenuItem<String>(value: v.abbr, checked: parallel.any((a) => same(a, v.abbr)), child: _VersionName(v)),
-            if (versions.length < 2)
-              const PopupMenuItem<String>(
-                value: '+add',
-                child: Row(children: [Icon(Icons.add_rounded, size: 18), SizedBox(width: 8), Text('Add a Bible version…')]),
-              ),
-            if (parallel.isNotEmpty) ...[
-              const PopupMenuDivider(),
-              CheckedPopupMenuItem<String>(value: '+stacked', checked: layout != 'columns', child: const Text('One under another')),
-              CheckedPopupMenuItem<String>(value: '+columns', checked: layout == 'columns', child: const Text('Side by side')),
-              const PopupMenuDivider(),
-              PopupMenuItem<String>(value: '+none', child: Text('Show only $main')),
-            ],
-          ],
-          child: _Pill(
-            label: parallel.isEmpty ? '+ Parallel' : (parallel.length <= 2 ? '+ ${parallel.join(' · ')}' : '+ ${parallel.length} versions'),
-            color: parallel.isEmpty ? k.muted : k.amber,
-            icon: parallel.isEmpty ? null : (layout == 'columns' ? Icons.view_column_outlined : Icons.view_agenda_outlined),
+        ],
+        child: IgnorePointer(
+          child: ToolIcon(
+            icon: layout == 'columns' ? Icons.view_column_outlined : Icons.view_agenda_outlined,
+            label: parallel.isEmpty ? null : '${parallel.length + 1}',
+            tooltip: '',
+            on: parallel.isNotEmpty,
+            onTap: () {},
           ),
         ),
-      ]);
+      );
     });
   }
+}
 
-  Future<void> _onMain(BuildContext context, String v) async {
-    if (v == '+add') return showAddBibleVersion(context);
-    if (v == '+remove') return _removeVersion(context);
-    await Presenter.to.chooseBible(v);
+/// Scripture themes: pick one for every verse, or open Theme Studio.
+class _ThemeButton extends StatelessWidget {
+  const _ThemeButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final p = Presenter.to;
+    return Obx(() {
+      final current = p.scriptureThemeId.value;
+      final themes = p.themes.toList();
+      return PopupMenuButton<int>(
+        tooltip: 'Scripture theme',
+        color: k.panel,
+        onSelected: (id) {
+          if (id == -1) {
+            ThemeEditor.open(context);
+          } else {
+            p.setDefaultTheme(ScheduleKind.scripture, id);
+          }
+        },
+        itemBuilder: (_) => [
+          for (final t in themes)
+            if (t.id != null) CheckedPopupMenuItem<int>(value: t.id!, checked: t.id == current, child: Text(t.name)),
+          const PopupMenuDivider(),
+          const PopupMenuItem<int>(
+            value: -1,
+            child: Row(children: [Icon(Icons.palette_outlined, size: 18), SizedBox(width: 8), Text('Theme Studio…')]),
+          ),
+        ],
+        child: const IgnorePointer(child: ToolIcon(icon: Icons.palette_outlined, tooltip: '', onTap: _noop)),
+      );
+    });
+  }
+}
+
+void _noop() {}
+
+class _VersionTab extends StatelessWidget {
+  const _VersionTab({required this.abbr, required this.name, required this.selected, required this.onTap});
+
+  final String abbr;
+  final String name;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    return Tooltip(
+      message: name,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          decoration: BoxDecoration(
+            color: selected ? k.text : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: selected ? k.text : k.line),
+          ),
+          child: Text(abbr, style: TextStyle(color: selected ? k.bg : k.text, fontSize: 11, fontWeight: FontWeight.w700)),
+        ),
+      ),
+    );
   }
 }
 
@@ -707,12 +945,12 @@ class _VersionName extends StatelessWidget {
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill({required this.label, required this.color, this.loading = false, this.icon});
+  const _Pill({required this.label, required this.color, this.loading = false});
 
   final String label;
   final Color color;
   final bool loading;
-  final IconData? icon;
+  IconData? get icon => null;
 
   @override
   Widget build(BuildContext context) {

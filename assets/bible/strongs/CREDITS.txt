@@ -1,0 +1,13 @@
+Strong's data in SoleXpro
+
+kjv_strongs.json.gz
+  The King James Version (1769) with Strong's numbers, from the CrossWire Bible Society KJV module
+  (https://wiki.crosswire.org/CrossWire_KJV), used under CrossWire's general public licence,
+  as packaged in @metaxia/scriptures-source-crosswire-kjv (MIT).
+
+strongs_dictionary.json.gz
+  Strong's Greek Dictionary (1890) and Hebrew Dictionary (1894) by James Strong (public domain),
+  JSON edition copyright 2009-2010 Open Scriptures (https://github.com/openscriptures/strongs),
+  licensed CC BY-SA. XML e-text by Ulrik Petersen.
+
+Rebuilt with tool/build_strongs.py.

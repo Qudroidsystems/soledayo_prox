@@ -17,7 +17,10 @@ import 'motion_background.dart';
 import 'license_watermark.dart';
 import 'name_tag.dart';
 import 'screen_message.dart';
+import 'verse_animation.dart';
 import 'video_layer.dart';
+import 'word_study.dart';
+import '../controllers/bible_style.dart';
 
 /// Draws one slide exactly as the congregation sees it, in three layers:
 ///   1. background — the theme's gradient / colour / picture / video, or the operator's chosen background
@@ -101,6 +104,12 @@ class SlideView extends StatelessWidget {
       );
     } else if (s.text.trim().isEmpty) {
       words = const SizedBox.shrink(key: ValueKey('empty'));
+    } else if (WordStudy.decode(s.text) case final entry?) {
+      words = FittedBox(
+        key: ValueKey('ws${entry.id}'),
+        fit: BoxFit.contain,
+        child: SizedBox(width: canvas.width, height: canvas.height, child: WordStudySlide(entry: entry, accent: Color(theme.accent))),
+      );
     } else {
       words = FittedBox(
         key: ValueKey('t${s.text}|${_themeKey(s.theme)}'),
@@ -146,6 +155,15 @@ class SlideView extends StatelessWidget {
     return RepaintBoundary(child: rounded > 0 ? ClipRRect(borderRadius: BorderRadius.circular(rounded), child: body) : ClipRect(child: body));
   }
 
+  /// Verse words, animated when the Bible toolbar's fx asks for it (not in thumbnails).
+  Widget _verseText(String text, TextStyle style, TextAlign align, SlideTheme t) {
+    final a = t.extra['anim'];
+    if (a is! Map || !animate || thumbnail) return Text(text, textAlign: align, style: style);
+    final anim = TextAnimation.fromJson(Map<String, dynamic>.from(a));
+    if (!anim.on) return Text(text, textAlign: align, style: style);
+    return AnimatedVerseText(text: text, style: style, kind: anim.kind, speed: anim.speed, textAlign: align);
+  }
+
   /// The same theme always gives the same key (a new map each time must not restart the fade).
   static int _themeKey(Map<String, dynamic> t) => Object.hashAll(t.entries.map((e) => '${e.key}=${e.value}'));
 
@@ -183,6 +201,22 @@ class SlideView extends StatelessWidget {
     if (s.black || s.clearBackground) return const ColoredBox(key: ValueKey('bg-black'), color: Colors.black);
     if (s.bgMedia.startsWith('camera:')) {
       return CameraFeed(key: ValueKey('bg-${s.bgMedia}'), device: s.bgMedia.substring(7), name: 'Live camera', thumbnail: thumbnail);
+    }
+    // The Bible toolbar's background (solid, gradient, picture or video), unless the operator chose one.
+    final bb = t.extra['bg'];
+    if (s.bgMedia.isEmpty && bb is Map) {
+      final b = BibleBackground.fromJson(Map<String, dynamic>.from(bb));
+      Widget fill = switch (b.kind) {
+        'solid' => ColoredBox(color: Color(b.color1)),
+        'gradient' => DecoratedBox(decoration: BoxDecoration(gradient: b.gradient)),
+        'image' || 'video' when b.media.isNotEmpty => _media(b.media, b.kind, fit: b.boxFit, foreground: false),
+        _ => const SizedBox.shrink(),
+      };
+      return ColoredBox(
+        key: ValueKey('bg-x${jsonEncodeSafe(b.toJson())}'),
+        color: Colors.black,
+        child: Opacity(opacity: b.opacity, child: SizedBox.expand(child: fill)),
+      );
     }
     final motion = MotionBackgrounds.indexOf(s.bgMedia);
     if (motion != null) return MotionBackground(key: ValueKey('bg-${s.bgMedia}'), index: motion, still: thumbnail);
@@ -336,7 +370,7 @@ class SlideView extends StatelessWidget {
       constraints: BoxConstraints(maxWidth: maxWidth),
       child: scripture && ParallelText.isParallel(text)
           ? _parallel(text, s.footer, style, left: left, maxWidth: maxWidth)
-          : Text(text, textAlign: left ? TextAlign.left : TextAlign.center, style: style),
+          : _verseText(text, style, left ? TextAlign.left : TextAlign.center, t),
     );
     if (t.band || lower) {
       block = Container(
@@ -418,7 +452,7 @@ class SlideView extends StatelessWidget {
     Widget fitted(double width, double size, {TextAlign align = TextAlign.left, Alignment at = Alignment.centerLeft}) => FittedBox(
           fit: BoxFit.scaleDown,
           alignment: at,
-          child: SizedBox(width: width, child: Text(text, textAlign: align, style: words(size))),
+          child: SizedBox(width: width, child: _verseText(text, words(size), align, t)),
         );
 
     Widget pill(double size) => Container(
@@ -527,3 +561,6 @@ class SlideView extends StatelessWidget {
     }
   }
 }
+
+/// A stable text for a small map (used in widget keys).
+String jsonEncodeSafe(Map<String, dynamic> m) => m.entries.map((e) => '${e.key}=${e.value}').join('|');

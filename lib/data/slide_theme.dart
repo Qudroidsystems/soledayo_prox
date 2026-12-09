@@ -90,7 +90,12 @@ class SlideTheme {
     this.glass = false,
     this.entrance = '',
     this.group = '',
+    this.extra = const {},
   });
+
+  /// Operator settings laid over the theme for scripture: 'bg' (the Bible background: solid,
+  /// gradient, picture or video) and 'anim' (how the words arrive: word by word, line by line…).
+  final Map<String, dynamic> extra;
 
   final int? id;
   final String name;
@@ -161,6 +166,7 @@ class SlideTheme {
     bool? glass,
     String? entrance,
     String? group,
+    Map<String, dynamic>? extra,
   }) =>
       SlideTheme(
         id: id ?? this.id,
@@ -186,6 +192,7 @@ class SlideTheme {
         glass: glass ?? this.glass,
         entrance: entrance ?? this.entrance,
         group: group ?? this.group,
+        extra: extra ?? this.extra,
       );
 
   Map<String, dynamic> toJson() => {
@@ -212,6 +219,7 @@ class SlideTheme {
         'glass': glass,
         'entrance': entrance,
         'group': group,
+        if (extra.isNotEmpty) 'x': extra,
       };
 
   factory SlideTheme.fromJson(Map<String, dynamic> j) => SlideTheme(
@@ -238,6 +246,7 @@ class SlideTheme {
         glass: j['glass'] == true,
         entrance: Entrances.all.containsKey(j['entrance']) ? j['entrance'] as String : '',
         group: j['group'] as String? ?? '',
+        extra: j['x'] is Map ? Map<String, dynamic>.from(j['x'] as Map) : const {},
       );
 
   String encode() => jsonEncode(toJson());
