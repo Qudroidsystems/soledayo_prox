@@ -12,6 +12,7 @@ import '../data/scripture_matcher.dart';
 import '../data/strongs.dart';
 import '../data/verse_detector.dart';
 import 'deepgram_transcriber.dart';
+import 'mac_speech.dart';
 
 /// Listens to the preacher through the laptop's microphone (or the sound desk feed) and suggests
 /// the Bible passages it hears: spoken references ("Romans eight twenty-eight") and verses being
@@ -120,6 +121,7 @@ class VerseListener extends GetxService {
           'Open SoleXpro from Finder or the Dock, or switch to Deepgram in Settings › Transcription.';
       return false;
     }
+    if (Platform.isMacOS) return _initMac();
     CrashLog.note('Local speech: initialise');
     try {
       final ok = await _speech.initialize(
@@ -135,6 +137,45 @@ class VerseListener extends GetxService {
       error.value = 'Speech recognition could not start: $e';
       return false;
     }
+  }
+
+  // ---- On a Mac: SoleXpro's own recogniser (MacSpeech), not the plugin.
+  MacSpeech? _mac;
+  DateTime _startedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  int _quickStops = 0;
+
+  Future<bool> _initMac() async {
+    final m = _mac ??= MacSpeech()
+      ..onResult = ((t, fin) => handleWords(t, isFinal: fin))
+      ..onLevel = ((v) => level.value = v)
+      ..onStatus = _onStatus
+      ..onError = (msg, code) {
+        CrashLog.note('Mac speech error $code: $msg');
+        // 1110 "no speech detected", 216 / 301 cancelled: normal during pauses; it restarts by itself.
+        if (code != 1110 && code != 216 && code != 301 && code != 203) error.value = 'Speech recognition: $msg';
+      };
+    try {
+      final st = await m.status();
+      CrashLog.note('Mac speech: permissions $st');
+      final ok = await m.authorize();
+      CrashLog.note('Mac speech: authorised $ok');
+      available.value = ok;
+      if (!ok) {
+        error.value = 'SoleXpro needs Speech Recognition and the Microphone. Allow both in System Settings › Privacy & Security, '
+            'or use Deepgram in Settings › Transcription.';
+      }
+      return ok;
+    } catch (e, s) {
+      CrashLog.error(e, s, where: 'mac speech init');
+      error.value = 'Speech recognition could not start: $e';
+      return false;
+    }
+  }
+
+  static String get _macLocale {
+    final l = Store.transcribeLanguage;
+    if (l.contains('-')) return l;
+    return switch (l) { 'en' => 'en-US', 'fr' => 'fr-FR', 'es' => 'es-ES', 'pt' => 'pt-BR', 'de' => 'de-DE', 'yo' => 'yo-NG', _ => l };
   }
 
   Future<void> start() async {
@@ -182,6 +223,10 @@ class VerseListener extends GetxService {
       c.dispose();
       return;
     }
+    if (_mac != null) {
+      await _mac!.stop();
+      return;
+    }
     try {
       await _speech.stop();
     } catch (_) {}
@@ -191,6 +236,26 @@ class VerseListener extends GetxService {
 
   Future<void> _listen() async {
     if (!_wanted) return;
+    final mac = _mac;
+    if (mac != null) {
+      CrashLog.note('Mac speech: start');
+      try {
+        final r = await mac.start(locale: _macLocale);
+        CrashLog.note('Mac speech: $r');
+        if (r == 'ok') {
+          listening.value = true;
+        } else {
+          error.value = r;
+          listening.value = false;
+          _wanted = false;
+        }
+      } catch (e, s) {
+        CrashLog.error(e, s, where: 'mac speech start');
+        error.value = 'Could not listen: $e';
+        listening.value = false;
+      }
+      return;
+    }
     try {
       await _speech.listen(
         onResult: _onResult,
@@ -213,7 +278,17 @@ class VerseListener extends GetxService {
 
   /// The recogniser stops by itself after a pause or a time limit: start again while wanted.
   void _onStatus(String status) {
+    if (status == 'listening') _startedAt = DateTime.now();
     if (status == 'done' || status == 'notListening') {
+      // Stops again and again right after starting: something is wrong; stop instead of looping.
+      final quick = DateTime.now().difference(_startedAt) < const Duration(milliseconds: 1500);
+      _quickStops = quick ? _quickStops + 1 : 0;
+      if (_wanted && _quickStops >= 6) {
+        CrashLog.note('Speech keeps stopping straight away: giving up');
+        error.value ??= 'Speech recognition keeps stopping. Check the microphone in System Settings › Sound › Input, or use Deepgram.';
+        stop();
+        return;
+      }
       if (_wanted) {
         Future<void>.delayed(const Duration(milliseconds: 300), _listen);
       } else {
