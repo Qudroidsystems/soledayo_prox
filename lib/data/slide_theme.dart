@@ -303,3 +303,59 @@ class SlideTheme {
     SlideTheme(name: 'Memorial · Quiet', group: 'Seasons', font: 'Roboto Slab', bold: false, size: 0.85, color: 0xFFE5E7EB, bgPreset: 5, entrance: 'fade'),
   ];
 }
+
+/// Theme Studio's finer settings, kept in [SlideTheme.extra]: 's' for full screen and 'lt' for
+/// lower third (laid over 's' when the words sit in a lower third).
+///
+/// Keys: weight (100–900), lineHeight, size, color, refSize (×), refColor, matchVerse,
+/// shadowBlur, shadowX, shadowY, shadowColor, shadowOpacity, marginX, marginTop, marginBottom, width (0.4–1).
+class ThemeStyle {
+  const ThemeStyle(this.m);
+
+  final Map<String, dynamic> m;
+
+  static ThemeStyle of(SlideTheme t) {
+    final base = <String, dynamic>{...?(t.extra['s'] as Map?)?.cast<String, dynamic>()};
+    if (t.layout == TextLayout.lowerThird || t.align == ThemeAlign.lowerThird) base.addAll({...?(t.extra['lt'] as Map?)?.cast<String, dynamic>()});
+    return ThemeStyle(base);
+  }
+
+  double _d(String k, double def) => (m[k] as num?)?.toDouble() ?? def;
+  int? _i(String k) => (m[k] as num?)?.toInt();
+
+  bool get isEmpty => m.isEmpty;
+
+  FontWeight weight(SlideTheme t) {
+    final w = _i('weight');
+    if (w == null) return t.bold ? FontWeight.w700 : FontWeight.w500;
+    return FontWeight.values[((w.clamp(100, 900) ~/ 100) - 1).clamp(0, 8)];
+  }
+
+  double lineHeight(double def) => _d('lineHeight', def).clamp(0.8, 2.4);
+
+  /// Text size multiplier for this placement (else the theme's).
+  double size(SlideTheme t) => _d('size', t.size);
+  Color color(SlideTheme t) => Color(_i('color') ?? t.color);
+
+  double get refSize => _d('refSize', 1.0).clamp(0.4, 2.0);
+
+  /// The reference / song title colour: the verse colour with "Match verse", else its own, else [def].
+  Color refColor(SlideTheme t, Color def) {
+    if (m['matchVerse'] == true) return color(t);
+    final c = _i('refColor');
+    return c == null ? def : Color(c);
+  }
+
+  List<Shadow>? shadows(SlideTheme t, {double blur = 18, double dy = 4}) {
+    if (!t.shadow) return null;
+    final c = Color(_i('shadowColor') ?? 0xFF000000).withValues(alpha: _d('shadowOpacity', 0.55).clamp(0.0, 1.0));
+    return [Shadow(color: c, blurRadius: _d('shadowBlur', blur), offset: Offset(_d('shadowX', 0), _d('shadowY', dy)))];
+  }
+
+  double marginX(double def) => _d('marginX', def);
+  double marginTop(double def) => _d('marginTop', def);
+  double marginBottom(double def) => _d('marginBottom', def);
+
+  /// Share of the screen width the words may use.
+  double get width => _d('width', 1.0).clamp(0.3, 1.0);
+}
