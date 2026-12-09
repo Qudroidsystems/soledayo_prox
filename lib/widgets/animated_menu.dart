@@ -214,7 +214,7 @@ class _MenuItemRowState extends State<MenuItemRow> {
                       switchInCurve: Curves.easeOutBack,
                       transitionBuilder: (c, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: c)),
                       child: w.checked!
-                          ? Icon(Icons.check_rounded, key: const ValueKey(true), size: 16, color: k.accent)
+                          ? Icon(Icons.check_rounded, key: const ValueKey(true), size: 16, color: k.brand)
                           : const SizedBox(key: ValueKey(false), width: 16),
                     ),
                   ),

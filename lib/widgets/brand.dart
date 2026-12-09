@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/config.dart';
 
-/// "SoleXpro": "Sole" in light weight, a bold X, then "pro", in black, white and greys only.
+/// "SoleXpro": "Sole" in light weight, a bold X in the brand colours, then "pro".
 class Wordmark extends StatelessWidget {
   const Wordmark({super.key, this.size = 28, this.onDark = false, this.letterSpacing});
 
@@ -26,7 +26,7 @@ class Wordmark extends StatelessWidget {
   }
 }
 
-/// The "X", filled with a white-to-grey (or black-to-grey) gradient.
+/// The "X", filled with the theme's brand-to-live gradient (indigo to orange in Studio).
 class XMark extends StatelessWidget {
   const XMark({super.key, required this.size});
 
@@ -34,10 +34,10 @@ class XMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final on = Theme.of(context).colorScheme.onSurface;
+    final scheme = Theme.of(context).colorScheme;
     return ShaderMask(
       shaderCallback: (r) => LinearGradient(
-        colors: [on, on.withValues(alpha: 0.55)],
+        colors: [scheme.primary, scheme.secondary],
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
       ).createShader(r),

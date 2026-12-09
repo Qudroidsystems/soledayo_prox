@@ -562,7 +562,7 @@ class _BiblePanelState extends State<BiblePanel> {
               ToolIcon(icon: Icons.call_to_action_outlined, label: 'LT', tooltip: 'Lower third scripture', on: st.layout.value == 'lt', onTap: () => st.setLayout('lt')),
             ])),
         const SizedBox(width: 6),
-        ToolIcon(icon: Icons.arrow_upward_rounded, tooltip: 'Send to the screens (⌘/Ctrl+Enter)', on: true, onTap: () => _submit(live: true)),
+        ToolIcon(icon: Icons.arrow_upward_rounded, tooltip: 'Send to the screens (⌘/Ctrl+Enter)', on: true, live: true, onTap: () => _submit(live: true)),
       ]),
     ]);
   }
@@ -829,12 +829,12 @@ class _VerseRow extends StatelessWidget {
           margin: const EdgeInsets.only(bottom: 3),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           decoration: BoxDecoration(
-            color: selected ? k.accent.withValues(alpha: 0.16) : Colors.transparent,
+            color: selected ? k.brand.withValues(alpha: 0.16) : Colors.transparent,
             borderRadius: BorderRadius.circular(k.apple ? 8 : 6),
-            border: Border.all(color: selected ? k.accent : Colors.transparent),
+            border: Border.all(color: selected ? k.brand : Colors.transparent),
           ),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (number != null) SizedBox(width: 28, child: Text('$number', style: AppFonts.readout(selected ? k.accent : k.muted, size: 12))),
+            if (number != null) SizedBox(width: 28, child: Text('$number', style: AppFonts.readout(selected ? k.brand : k.muted, size: 12))),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 if (label != null) Text(label!, style: TextStyle(color: k.cyan, fontSize: 11, fontWeight: FontWeight.w700)),
@@ -1037,11 +1037,11 @@ class _VersionTab extends StatelessWidget {
           duration: const Duration(milliseconds: 140),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
           decoration: BoxDecoration(
-            color: selected ? k.accent : Colors.transparent,
+            color: selected ? k.brand : Colors.transparent,
             borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: selected ? k.accent : k.line),
+            border: Border.all(color: selected ? k.brand : k.line),
           ),
-          child: Text(abbr, style: TextStyle(color: selected ? k.onAccent : k.text, fontSize: 11, fontWeight: FontWeight.w700)),
+          child: Text(abbr, style: TextStyle(color: selected ? k.onBrand : k.text, fontSize: 11, fontWeight: FontWeight.w700)),
         ),
       ),
     );

@@ -287,8 +287,8 @@ class _ThemeMenuButton extends StatelessWidget {
   }
 
   static const _blurb = {
-    'studio-dark': 'Charcoal, orange accent',
-    'studio-light': 'Soft greys, orange accent',
+    'studio-dark': 'Slate navy, indigo and orange',
+    'studio-light': 'Cool white, indigo and orange',
     'cockpit-dark': 'Instrument panel, amber',
     'cockpit-light': 'Instrument panel, daylight',
     'apple-dark': 'macOS style, system blue',
@@ -311,7 +311,11 @@ class _Swatch extends StatelessWidget {
         child: Row(children: [
           Expanded(child: Container(decoration: BoxDecoration(color: c.panel, borderRadius: BorderRadius.circular(2)))),
           const SizedBox(width: 2),
-          Container(width: 7, decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(2))),
+          Column(children: [
+            Expanded(child: Container(width: 7, decoration: BoxDecoration(color: c.brand, borderRadius: BorderRadius.circular(2)))),
+            const SizedBox(height: 2),
+            Expanded(child: Container(width: 7, decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(2)))),
+          ]),
         ]),
       );
 }
@@ -329,7 +333,7 @@ class _BarIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = Cockpit.of(context);
-    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (on ? k.onAccent : k.text);
+    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (on ? k.onBrand : k.text);
     return Tooltip(
       message: tooltip ?? label,
       child: InkWell(
@@ -338,7 +342,7 @@ class _BarIcon extends StatelessWidget {
         child: Container(
           width: 58,
           height: 44,
-          decoration: BoxDecoration(color: on ? k.accent : Colors.transparent, borderRadius: BorderRadius.circular(6)),
+          decoration: BoxDecoration(color: on ? k.brand : Colors.transparent, borderRadius: BorderRadius.circular(6)),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             Icon(icon, size: 17, color: fg),
             const SizedBox(height: 2),

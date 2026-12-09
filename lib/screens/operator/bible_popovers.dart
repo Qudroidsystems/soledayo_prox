@@ -10,7 +10,7 @@ import '../../services/media_store.dart';
 
 /// A small icon button for the Bible toolbar; filled when [on].
 class ToolIcon extends StatelessWidget {
-  const ToolIcon({super.key, required this.icon, required this.tooltip, this.onTap, this.on = false, this.label});
+  const ToolIcon({super.key, this.live = false, required this.icon, required this.tooltip, this.onTap, this.on = false, this.label});
 
   final IconData icon;
   final String tooltip;
@@ -18,14 +18,20 @@ class ToolIcon extends StatelessWidget {
   final bool on;
   final String? label;
 
+  /// A go-live / output action: filled with the live colour (orange) instead of the brand colour.
+  final bool live;
+
   @override
   Widget build(BuildContext context) {
-    final k = Cockpit.of(context);
-    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (on ? k.onAccent : k.text);
+    final k0 = Cockpit.of(context);
+    final brand = live ? k0.accent : k0.brand;
+    final onBrand = live ? k0.onAccent : k0.onBrand;
+    final k = k0;
+    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (on ? onBrand : k.text);
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: on ? k.accent : k.bezel,
+        color: on ? brand : k.bezel,
         borderRadius: BorderRadius.circular(6),
         child: InkWell(
           borderRadius: BorderRadius.circular(6),
@@ -34,7 +40,7 @@ class ToolIcon extends StatelessWidget {
             height: 30,
             constraints: const BoxConstraints(minWidth: 32),
             padding: EdgeInsets.symmetric(horizontal: label == null ? 6 : 9),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: on ? k.accent : k.line)),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: on ? brand : k.line)),
             child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
               Icon(icon, size: 16, color: fg),
               if (label != null) ...[const SizedBox(width: 5), Text(label!, style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600))],
@@ -173,8 +179,8 @@ Widget _segments(Cockpit k, String value, Map<String, String> items, ValueChange
               child: Container(
                 height: 26,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: value == e.key ? k.accent : Colors.transparent, borderRadius: BorderRadius.circular(4)),
-                child: Text(e.value, style: TextStyle(color: value == e.key ? k.onAccent : k.muted, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                decoration: BoxDecoration(color: value == e.key ? k.brand : Colors.transparent, borderRadius: BorderRadius.circular(4)),
+                child: Text(e.value, style: TextStyle(color: value == e.key ? k.onBrand : k.muted, fontSize: 11.5, fontWeight: FontWeight.w600)),
               ),
             ),
           ),
@@ -287,7 +293,7 @@ class _BackgroundEditor extends StatelessWidget {
                         height: 22,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: b.color1 == pr.$2 && b.color2 == pr.$3 ? k.accent : k.line, width: b.color1 == pr.$2 && b.color2 == pr.$3 ? 2 : 1),
+                          border: Border.all(color: b.color1 == pr.$2 && b.color2 == pr.$3 ? k.brand : k.line, width: b.color1 == pr.$2 && b.color2 == pr.$3 ? 2 : 1),
                           gradient: LinearGradient(colors: [Color(pr.$2), Color(pr.$3)]),
                         ),
                       ),
@@ -313,7 +319,7 @@ class _BackgroundEditor extends StatelessWidget {
                   child: Container(
                     width: 84,
                     padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: b.media == m.file ? k.accent : k.line, width: b.media == m.file ? 2 : 1)),
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: b.media == m.file ? k.brand : k.line, width: b.media == m.file ? 2 : 1)),
                     child: Column(children: [
                       Icon(m.isVideo ? Icons.movie_outlined : Icons.image_outlined, size: 20, color: k.muted),
                       Text(m.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontSize: 10)),
@@ -359,7 +365,7 @@ class _Swatch extends StatelessWidget {
       child: Container(
         width: 26,
         height: 26,
-        decoration: BoxDecoration(color: Color(color), borderRadius: BorderRadius.circular(5), border: Border.all(color: selected ? k.accent : k.line, width: selected ? 2 : 1)),
+        decoration: BoxDecoration(color: Color(color), borderRadius: BorderRadius.circular(5), border: Border.all(color: selected ? k.brand : k.line, width: selected ? 2 : 1)),
       ),
     );
   }
@@ -422,7 +428,7 @@ class _AnimationEditor extends StatelessWidget {
           ListTile(
             dense: true,
             contentPadding: EdgeInsets.zero,
-            leading: Icon(a.kind == e.key ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, size: 18, color: a.kind == e.key ? k.accent : k.muted),
+            leading: Icon(a.kind == e.key ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, size: 18, color: a.kind == e.key ? k.brand : k.muted),
             onTap: () => set(TextAnimation(kind: e.key, speed: a.speed)),
             title: Text(e.value, style: TextStyle(color: k.text, fontSize: 12.5)),
           ),

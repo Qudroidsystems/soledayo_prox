@@ -196,7 +196,7 @@ class _Tab extends StatelessWidget {
                 scale: active ? 1 : 0,
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
-                child: Container(height: 2, color: k.accent),
+                child: Container(height: 2, color: k.brand),
               ),
             ),
           ]),

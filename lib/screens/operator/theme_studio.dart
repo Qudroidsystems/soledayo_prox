@@ -191,8 +191,8 @@ class _ThemeStudioState extends State<ThemeStudio> {
             child: Container(
               height: 26,
               alignment: Alignment.center,
-              decoration: BoxDecoration(color: _filter == v ? k.accent : Colors.transparent, borderRadius: BorderRadius.circular(5)),
-              child: Text(label, style: TextStyle(color: _filter == v ? k.onAccent : k.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+              decoration: BoxDecoration(color: _filter == v ? k.brand : Colors.transparent, borderRadius: BorderRadius.circular(5)),
+              child: Text(label, style: TextStyle(color: _filter == v ? k.onBrand : k.muted, fontSize: 12, fontWeight: FontWeight.w600)),
             ),
           ),
         );
@@ -248,7 +248,7 @@ class _ThemeStudioState extends State<ThemeStudio> {
                     onTap: () => setState(() => _select(t)),
                     child: Container(
                       padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: on ? k.accent : k.line)),
+                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: on ? k.brand : k.line)),
                       child: Row(children: [
                         SizedBox(
                           width: 72,
@@ -362,7 +362,7 @@ class _ThemeStudioState extends State<ThemeStudio> {
             child: Container(
               height: 40,
               alignment: Alignment.center,
-              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: _tab == v ? k.accent : k.line, width: _tab == v ? 2 : 1))),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: _tab == v ? k.brand : k.line, width: _tab == v ? 2 : 1))),
               child: Text(label, style: TextStyle(color: _tab == v ? k.text : k.muted, fontWeight: FontWeight.w600, fontSize: 13)),
             ),
           ),
@@ -429,7 +429,7 @@ class _ThemeStudioState extends State<ThemeStudio> {
           child: Container(
             width: 22,
             height: 22,
-            decoration: BoxDecoration(color: Color(c), borderRadius: BorderRadius.circular(5), border: Border.all(color: current == c ? k.accent : k.line, width: current == c ? 2 : 1)),
+            decoration: BoxDecoration(color: Color(c), borderRadius: BorderRadius.circular(5), border: Border.all(color: current == c ? k.brand : k.line, width: current == c ? 2 : 1)),
           ),
         ),
       SizedBox(
@@ -552,7 +552,7 @@ class _ThemeStudioState extends State<ThemeStudio> {
                   decoration: BoxDecoration(
                     gradient: SlideBackgrounds.presets[i].gradient,
                     borderRadius: BorderRadius.circular(5),
-                    border: Border.all(color: t.bgPreset == i ? k.accent : k.line, width: t.bgPreset == i ? 2 : 1),
+                    border: Border.all(color: t.bgPreset == i ? k.brand : k.line, width: t.bgPreset == i ? 2 : 1),
                   ),
                 ),
               ),
@@ -568,7 +568,7 @@ class _ThemeStudioState extends State<ThemeStudio> {
                 child: Container(
                   width: 56,
                   height: 32,
-                  decoration: BoxDecoration(border: Border.all(color: t.bgPreset == i ? k.accent : Colors.transparent, width: 2), borderRadius: BorderRadius.circular(5)),
+                  decoration: BoxDecoration(border: Border.all(color: t.bgPreset == i ? k.brand : Colors.transparent, width: 2), borderRadius: BorderRadius.circular(5)),
                   child: ClipRRect(borderRadius: BorderRadius.circular(3), child: MotionBackground(index: i, still: true)),
                 ),
               ),
@@ -645,8 +645,8 @@ class _ThemeStudioState extends State<ThemeStudio> {
                   onTap: () => on(e.key),
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                    decoration: BoxDecoration(color: value == e.key ? k.accent : Colors.transparent, borderRadius: BorderRadius.circular(5)),
-                    child: Text(e.value, style: TextStyle(color: value == e.key ? k.onAccent : k.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+                    decoration: BoxDecoration(color: value == e.key ? k.brand : Colors.transparent, borderRadius: BorderRadius.circular(5)),
+                    child: Text(e.value, style: TextStyle(color: value == e.key ? k.onBrand : k.muted, fontSize: 12, fontWeight: FontWeight.w600)),
                   ),
                 ),
             ]),

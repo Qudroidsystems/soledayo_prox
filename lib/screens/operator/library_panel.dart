@@ -109,8 +109,8 @@ class _LibraryPanelState extends State<LibraryPanel> {
             onTap: () => st.setSongLines(v),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(color: on ? k.accent : Colors.transparent, borderRadius: BorderRadius.circular(4)),
-              child: Text(label, style: TextStyle(color: on ? k.onAccent : k.muted, fontSize: 11, fontWeight: FontWeight.w700)),
+              decoration: BoxDecoration(color: on ? k.brand : Colors.transparent, borderRadius: BorderRadius.circular(4)),
+              child: Text(label, style: TextStyle(color: on ? k.onBrand : k.muted, fontSize: 11, fontWeight: FontWeight.w700)),
             ),
           );
         });
@@ -139,8 +139,8 @@ class _LibraryPanelState extends State<LibraryPanel> {
                 : () => p.showSong(s),
             onDoubleTap: () => p.addToSchedule(ScheduleItem.song(s)),
             leading: _selecting
-                ? Icon(picked ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, size: 18, color: picked ? k.accent : k.muted)
-                : Icon(Icons.music_note_rounded, size: 18, color: selected ? k.accent : k.muted),
+                ? Icon(picked ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, size: 18, color: picked ? k.brand : k.muted)
+                : Icon(Icons.music_note_rounded, size: 18, color: selected ? k.brand : k.muted),
             title: s.title,
             subtitle: s.credit,
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -630,7 +630,7 @@ class _RowState extends State<_Row> {
   Widget build(BuildContext context) {
     final k = Cockpit.of(context);
     final w = widget;
-    final bg = w.selected ? k.accent.withValues(alpha: 0.14) : (_hover ? k.bezel : Colors.transparent);
+    final bg = w.selected ? k.brand.withValues(alpha: 0.14) : (_hover ? k.bezel : Colors.transparent);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -646,7 +646,7 @@ class _RowState extends State<_Row> {
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(k.apple ? 9 : 7),
-            border: k.apple ? null : Border.all(color: w.selected ? k.accent : k.line),
+            border: k.apple ? null : Border.all(color: w.selected ? k.brand : k.line),
           ),
           child: Row(children: [
             if (w.leading != null) ...[w.leading!, const SizedBox(width: 10)],
@@ -730,7 +730,7 @@ class _TileState extends State<_Tile> {
           ),
       ],
     );
-    final border = w.selected ? k.accent : (_hover ? k.muted : (k.apple ? Colors.transparent : k.line));
+    final border = w.selected ? k.brand : (_hover ? k.muted : (k.apple ? Colors.transparent : k.line));
 
     final Widget content;
     if (w.horizontal) {
@@ -781,7 +781,7 @@ class _TileState extends State<_Tile> {
           duration: const Duration(milliseconds: 150),
           padding: const EdgeInsets.all(5),
           decoration: BoxDecoration(
-            color: w.selected ? k.accent.withValues(alpha: 0.12) : (_hover ? k.bezel : Colors.transparent),
+            color: w.selected ? k.brand.withValues(alpha: 0.12) : (_hover ? k.bezel : Colors.transparent),
             borderRadius: BorderRadius.circular(k.apple ? 10 : 8),
             border: Border.all(color: border),
           ),
@@ -910,9 +910,9 @@ class _MiniButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = Cockpit.of(context);
-    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (on ? k.onAccent : k.text);
+    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (on ? k.onBrand : k.text);
     final b = Material(
-      color: on ? k.accent : k.bezel,
+      color: on ? k.brand : k.bezel,
       borderRadius: BorderRadius.circular(6),
       child: InkWell(
         borderRadius: BorderRadius.circular(6),
@@ -920,7 +920,7 @@ class _MiniButton extends StatelessWidget {
         child: Container(
           height: 26,
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: on ? k.accent : k.line)),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: on ? k.brand : k.line)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(icon, size: 14, color: fg),
             const SizedBox(width: 4),

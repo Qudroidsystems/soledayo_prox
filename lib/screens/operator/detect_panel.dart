@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -38,7 +40,10 @@ class _DetectPanelState extends State<DetectPanel> {
         Expanded(
           child: LayoutBuilder(builder: (context, box) {
             final h = box.maxHeight;
-            final top = (h * _split).clamp(90.0, (h - 90).clamp(90.0, double.infinity));
+            // Both halves get room; on a short panel the index is left out rather than squeezed.
+            if (h < 150) return Obx(() => l.mode.value == 'songs' ? _bestSong(k) : _bestVerse(k));
+            final minTop = math.min(90.0, (h - 12) / 2);
+            final top = (h * _split).clamp(minTop, math.max(minTop, h - 12 - minTop)).toDouble();
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               SizedBox(height: top, child: Obx(() => l.mode.value == 'songs' ? _bestSong(k) : _bestVerse(k))),
               MouseRegion(
@@ -95,6 +100,7 @@ class _DetectPanelState extends State<DetectPanel> {
             StudioChip(
               label: 'Auto-live',
               icon: Icons.bolt_rounded,
+              live: true,
               selected: l.autoLive.value,
               tooltip: 'Spoken references ("John three sixteen") and Greek or Hebrew words go straight to the screens',
               onTap: () => l.autoLive.toggle(),
@@ -115,7 +121,7 @@ class _DetectPanelState extends State<DetectPanel> {
               onTap: () => SongFollower.to.on.toggle(),
             ),
         ]),
-        if (l.error.value != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(l.error.value!, style: TextStyle(color: k.text, fontSize: 12))),
+        if (l.error.value != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(l.error.value!, style: TextStyle(color: k.red, fontSize: 12))),
         if (on && l.heard.value.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 6),
@@ -175,7 +181,7 @@ class _DetectPanelState extends State<DetectPanel> {
                 Row(children: [
                   StudioChip(label: 'Show', icon: Icons.visibility_outlined, onTap: () => p.showPassage(b.ref)),
                   const SizedBox(width: 6),
-                  StudioChip(label: 'Live', icon: Icons.play_arrow_rounded, selected: true, onTap: () => p.showPassage(b.ref, live: true)),
+                  StudioChip(label: 'Live', icon: Icons.play_arrow_rounded, selected: true, live: true, onTap: () => p.showPassage(b.ref, live: true)),
                 ]),
               ]),
             ),
@@ -260,7 +266,7 @@ class _DetectPanelState extends State<DetectPanel> {
                 Row(children: [
                   StudioChip(label: 'Show', icon: Icons.visibility_outlined, onTap: () => _showSong(b)),
                   const SizedBox(width: 6),
-                  StudioChip(label: 'Live', icon: Icons.play_arrow_rounded, selected: true, onTap: () => _showSong(b, live: true)),
+                  StudioChip(label: 'Live', icon: Icons.play_arrow_rounded, selected: true, live: true, onTap: () => _showSong(b, live: true)),
                 ]),
               ]),
             ),
@@ -408,7 +414,7 @@ class _WordCard extends StatelessWidget {
         const SizedBox(height: 8),
         Wrap(spacing: 6, runSpacing: 6, children: [
           StudioChip(label: 'Show', icon: Icons.visibility_outlined, onTap: () => p.showWordStudy(e)),
-          StudioChip(label: 'Live', icon: Icons.play_arrow_rounded, selected: true, onTap: () => p.showWordStudy(e, live: true)),
+          StudioChip(label: 'Live', icon: Icons.play_arrow_rounded, selected: true, live: true, onTap: () => p.showWordStudy(e, live: true)),
           StudioChip(label: 'Clear From Display', icon: Icons.layers_clear_outlined, onTap: p.clearWordStudy),
         ]),
       ]),
@@ -439,8 +445,8 @@ class _Segment extends StatelessWidget {
               duration: const Duration(milliseconds: 140),
               padding: const EdgeInsets.symmetric(horizontal: 10),
               alignment: Alignment.center,
-              decoration: BoxDecoration(color: e.key == value ? k.accent : Colors.transparent, borderRadius: BorderRadius.circular(4)),
-              child: Text(e.value, style: TextStyle(color: e.key == value ? k.onAccent : k.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+              decoration: BoxDecoration(color: e.key == value ? k.brand : Colors.transparent, borderRadius: BorderRadius.circular(4)),
+              child: Text(e.value, style: TextStyle(color: e.key == value ? k.onBrand : k.muted, fontSize: 12, fontWeight: FontWeight.w600)),
             ),
           ),
       ]),

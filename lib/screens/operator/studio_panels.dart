@@ -18,7 +18,7 @@ import 'live_panels.dart';
 
 /// Small studio buttons used in the new panels: an icon and a short label, quiet until hovered.
 class StudioChip extends StatelessWidget {
-  const StudioChip({super.key, required this.label, this.icon, this.onTap, this.selected = false, this.tooltip});
+  const StudioChip({super.key, this.live = false, required this.label, this.icon, this.onTap, this.selected = false, this.tooltip});
 
   final String label;
   final IconData? icon;
@@ -26,12 +26,18 @@ class StudioChip extends StatelessWidget {
   final bool selected;
   final String? tooltip;
 
+  /// A go-live / output action: filled with the live colour (orange) instead of the brand colour.
+  final bool live;
+
   @override
   Widget build(BuildContext context) {
-    final k = Cockpit.of(context);
-    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (selected ? k.onAccent : k.text);
+    final k0 = Cockpit.of(context);
+    final brand = live ? k0.accent : k0.brand;
+    final onBrand = live ? k0.onAccent : k0.onBrand;
+    final k = k0;
+    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (selected ? onBrand : k.text);
     final chip = Material(
-      color: selected ? k.accent : k.bezel,
+      color: selected ? brand : k.bezel,
       borderRadius: BorderRadius.circular(6),
       child: InkWell(
         borderRadius: BorderRadius.circular(6),
@@ -39,7 +45,7 @@ class StudioChip extends StatelessWidget {
         child: Container(
           height: 28,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: selected ? k.accent : k.line)),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: selected ? brand : k.line)),
           child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
             if (icon != null) Icon(icon, size: 15, color: fg),
             if (icon != null && label.isNotEmpty) const SizedBox(width: 5),
@@ -349,7 +355,7 @@ class _AnnouncePanelState extends State<AnnouncePanel> {
           const SizedBox(height: 8),
           Row(children: [
             Expanded(
-              child: StudioChip(label: 'Broadcast live', icon: Icons.play_arrow_rounded, selected: true, onTap: () => p.sendMessage(_text.text)),
+              child: StudioChip(label: 'Broadcast live', icon: Icons.play_arrow_rounded, selected: true, live: true, onTap: () => p.sendMessage(_text.text)),
             ),
             const SizedBox(width: 6),
             StudioChip(label: 'Clear', icon: Icons.close_rounded, onTap: live ? p.clearScreenMessage : null),
