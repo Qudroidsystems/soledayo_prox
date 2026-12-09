@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'fonts.dart';
 import 'theme.dart';
 
-/// Colours and shape of the console: the SoleXpro studio look, dark or light, in black, white and greys.
-/// (The Apple looks are kept for reference but no longer offered.) Read them anywhere with `Cockpit.of(context)`.
+/// Colours and shape of the console, in six looks: Studio (charcoal with an orange accent; the default),
+/// Cockpit and Apple, each dark or light. Read them anywhere with `Cockpit.of(context)`.
 @immutable
 class Cockpit extends ThemeExtension<Cockpit> {
   const Cockpit({
@@ -22,7 +22,20 @@ class Cockpit extends ThemeExtension<Cockpit> {
     required this.isDark,
     this.apple = false,
     this.radius = 10,
+    this.mono = false,
   });
+
+  /// Studio look: neutral Material surfaces (no colour tints); colour comes only from the accent and status colours.
+  final bool mono;
+
+  /// The colour of selected, active and live things: orange in Studio, amber in Cockpit, the system blue in Apple.
+  Color get accent => apple ? cyan : amber;
+
+  /// Text / icons drawn on top of [accent].
+  Color get onAccent => accent.computeLuminance() > 0.45 ? const Color(0xFF111111) : Colors.white;
+
+  /// A soft wash of the accent, for highlighted rows.
+  Color get accentWash => accent.withValues(alpha: isDark ? 0.16 : 0.12);
 
   final Color bg; // the console background
   final Color panel; // instrument panels / cards
@@ -40,36 +53,68 @@ class Cockpit extends ThemeExtension<Cockpit> {
   final bool apple;
   final double radius;
 
-  static const dark = Cockpit(
-    // SoleXpro studio: black, white and greys only. The four status colours are greys of different
-    // brightness: "red" (live, danger) is the brightest, then green, amber and cyan.
-    bg: Color(0xFF0B0B0B),
-    panel: Color(0xFF141414),
-    bezel: Color(0xFF1D1D1D),
-    line: Color(0xFF2B2B2B),
-    text: Color(0xFFF2F2F2),
-    muted: Color(0xFF8C8C8C),
-    amber: Color(0xFFCFCFCF),
-    green: Color(0xFFE6E6E6),
-    cyan: Color(0xFFADADAD),
-    red: Color(0xFFFFFFFF),
+  /// SoleXpro studio, dark (the default): layered charcoal panels, an orange accent for live and
+  /// active states, and real status colours (green ok, red error, blue information).
+  static const studioDark = Cockpit(
+    bg: Color(0xFF0B0C0E),
+    panel: Color(0xFF15171A),
+    bezel: Color(0xFF1E2024),
+    line: Color(0xFF2C2F35),
+    text: Color(0xFFECEDEF),
+    muted: Color(0xFF8B9099),
+    amber: Color(0xFFFF7A1A),
+    green: Color(0xFF34C77B),
+    cyan: Color(0xFF3D9BFF),
+    red: Color(0xFFFF5252),
     isDark: true,
     radius: 8,
+    mono: true,
   );
 
+  /// Cockpit: the instrument-panel look, dark.
+  static const dark = Cockpit(
+    bg: Color(0xFF0A0E13),
+    panel: Color(0xFF111821),
+    bezel: Color(0xFF18212C),
+    line: Color(0xFF2A3644),
+    text: Color(0xFFE7EDF4),
+    muted: Color(0xFF93A1B2),
+    amber: Color(0xFFFFB020),
+    green: Color(0xFF3DDC84),
+    cyan: Color(0xFF4FC3F7),
+    red: Color(0xFFFF6B5E),
+    isDark: true,
+  );
+
+  /// Cockpit, light.
   static const light = Cockpit(
-    bg: Color(0xFFEDEDED),
+    bg: Color(0xFFE9EDF2),
     panel: Color(0xFFFFFFFF),
-    bezel: Color(0xFFF4F4F4),
-    line: Color(0xFFD4D4D4),
-    text: Color(0xFF0B0B0B),
-    muted: Color(0xFF5E5E5E),
-    amber: Color(0xFF333333),
-    green: Color(0xFF1A1A1A),
-    cyan: Color(0xFF525252),
-    red: Color(0xFF000000),
+    bezel: Color(0xFFF1F4F8),
+    line: Color(0xFFC7D0DB),
+    text: Color(0xFF0E141B),
+    muted: Color(0xFF4A5665),
+    amber: Color(0xFFA35F00),
+    green: Color(0xFF0F7A45),
+    cyan: Color(0xFF0A6A9E),
+    red: Color(0xFFB3261E),
+    isDark: false,
+  );
+
+  static const studioLight = Cockpit(
+    bg: Color(0xFFEEEFF1),
+    panel: Color(0xFFFFFFFF),
+    bezel: Color(0xFFF5F6F7),
+    line: Color(0xFFD8DBE0),
+    text: Color(0xFF15171A),
+    muted: Color(0xFF5E646D),
+    amber: Color(0xFFE2600B),
+    green: Color(0xFF1B8A4C),
+    cyan: Color(0xFF1F6FD1),
+    red: Color(0xFFD93025),
     isDark: false,
     radius: 8,
+    mono: true,
   );
 
   /// Apple light: grouped background, white cards, system colours (accessible shades for text).
@@ -108,17 +153,24 @@ class Cockpit extends ThemeExtension<Cockpit> {
 
   /// The looks offered in the console's theme menu.
   static const themeNames = {
-    'cockpit-dark': 'Studio · Dark',
-    'cockpit-light': 'Studio · Light',
+    'studio-dark': 'Studio · Dark',
+    'studio-light': 'Studio · Light',
+    'cockpit-dark': 'Cockpit · Dark',
+    'cockpit-light': 'Cockpit · Light',
+    'apple-dark': 'Apple · Dark',
+    'apple-light': 'Apple · Light',
   };
 
-  /// Older saved looks (the Apple ones) map onto the black-and-white studio looks.
   static Cockpit byName(String name) => switch (name) {
-        'cockpit-light' || 'apple-light' => light,
-        _ => dark,
+        'studio-light' => studioLight,
+        'cockpit-dark' => dark,
+        'cockpit-light' => light,
+        'apple-light' => appleLight,
+        'apple-dark' => appleDark,
+        _ => studioDark,
       };
 
-  static Cockpit of(BuildContext context) => Theme.of(context).extension<Cockpit>() ?? dark;
+  static Cockpit of(BuildContext context) => Theme.of(context).extension<Cockpit>() ?? studioDark;
 
   /// Timer colour for the time left: green, then amber, then red.
   Color forRemaining(double secondsLeft, int warnAt, int dangerAt) =>
@@ -139,6 +191,7 @@ class Cockpit extends ThemeExtension<Cockpit> {
         isDark: isDark,
         apple: apple,
         radius: radius,
+        mono: mono,
       );
 
   /// Colours blend smoothly when the user switches theme.
@@ -160,11 +213,12 @@ class Cockpit extends ThemeExtension<Cockpit> {
       isDark: t < 0.5 ? isDark : other.isDark,
       apple: t < 0.5 ? apple : other.apple,
       radius: radius + (other.radius - radius) * t,
+      mono: t < 0.5 ? mono : other.mono,
     );
   }
 
   /// Theme for the projector / second screens (always dark cockpit).
-  static ThemeData theme(Brightness brightness) => themeNamed(brightness == Brightness.dark ? 'cockpit-dark' : 'cockpit-light');
+  static ThemeData theme(Brightness brightness) => themeNamed(brightness == Brightness.dark ? 'studio-dark' : 'studio-light');
 
   /// The whole app theme for one of [themeNames]. Also switches the console's label / number fonts.
   static ThemeData themeNamed(String name) {
@@ -182,9 +236,9 @@ class Cockpit extends ThemeExtension<Cockpit> {
       brightness: c.isDark ? Brightness.dark : Brightness.light,
       dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
     );
-    final scheme = mono.copyWith(
-      primary: c.amber,
-      onPrimary: c.isDark ? const Color(0xFF111111) : Colors.white,
+    final scheme = (c.mono ? mono : base.colorScheme).copyWith(
+      primary: c.accent,
+      onPrimary: c.onAccent,
       surface: c.panel,
       onSurface: c.text,
       outline: c.muted,
@@ -199,14 +253,14 @@ class Cockpit extends ThemeExtension<Cockpit> {
       dividerColor: c.line,
       appBarTheme: base.appBarTheme.copyWith(backgroundColor: c.bg, foregroundColor: c.text),
       dialogTheme: DialogThemeData(backgroundColor: c.panel),
-      textSelectionTheme: TextSelectionThemeData(cursorColor: c.amber, selectionColor: c.amber.withValues(alpha: 0.3)),
+      textSelectionTheme: TextSelectionThemeData(cursorColor: c.accent, selectionColor: c.accent.withValues(alpha: 0.3)),
       snackBarTheme: _snack(c),
       pageTransitionsTheme: _transitions,
       inputDecorationTheme: base.inputDecorationTheme.copyWith(
         fillColor: c.bezel,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: c.line)),
         enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: c.line)),
-        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: c.cyan, width: 1.8)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: c.mono ? c.accent : c.cyan, width: 1.8)),
       ),
       extensions: [c],
     );
@@ -265,7 +319,7 @@ class Cockpit extends ThemeExtension<Cockpit> {
 
   static SnackBarThemeData _snack(Cockpit c) => SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: c.isDark ? const Color(0xFF262626) : const Color(0xFF1A1A1A),
+        backgroundColor: c.mono ? (c.isDark ? const Color(0xFF24272C) : const Color(0xFF1E2024)) : (c.isDark ? const Color(0xFF2C3A4E) : const Color(0xFF1C2631)),
         contentTextStyle: const TextStyle(color: Colors.white),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(c.apple ? 14 : 10)),
       );

@@ -21,11 +21,11 @@ class ToolIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = Cockpit.of(context);
-    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (on ? k.bg : k.text);
+    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (on ? k.onAccent : k.text);
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: on ? k.text : k.bezel,
+        color: on ? k.accent : k.bezel,
         borderRadius: BorderRadius.circular(6),
         child: InkWell(
           borderRadius: BorderRadius.circular(6),
@@ -34,7 +34,7 @@ class ToolIcon extends StatelessWidget {
             height: 30,
             constraints: const BoxConstraints(minWidth: 32),
             padding: EdgeInsets.symmetric(horizontal: label == null ? 6 : 9),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: on ? k.text : k.line)),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: on ? k.accent : k.line)),
             child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
               Icon(icon, size: 16, color: fg),
               if (label != null) ...[const SizedBox(width: 5), Text(label!, style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600))],
@@ -57,8 +57,8 @@ Future<void> showPopover(BuildContext anchor, {required double width, required W
     barrierDismissible: true,
     barrierLabel: 'Close',
     barrierColor: Colors.transparent,
-    transitionDuration: const Duration(milliseconds: 140),
-    pageBuilder: (ctx, _, __) {
+    transitionDuration: const Duration(milliseconds: 300),
+    pageBuilder: (ctx, anim, __) {
       final size = MediaQuery.of(ctx).size;
       final left = at.dx.clamp(8.0, size.width - width - 8);
       final k = Cockpit.of(ctx);
@@ -66,7 +66,10 @@ Future<void> showPopover(BuildContext anchor, {required double width, required W
         Positioned(
           left: left,
           top: at.dy.clamp(8.0, size.height - 120),
-          child: Material(
+          child: _PopIn(
+            animation: anim,
+            origin: Alignment(((at.dx - left + 16) / width) * 2 - 1, -1),
+            child: Material(
             color: k.panel,
             elevation: 12,
             shadowColor: Colors.black,
@@ -78,11 +81,42 @@ Future<void> showPopover(BuildContext anchor, {required double width, required W
               child: SingleChildScrollView(padding: const EdgeInsets.all(14), child: content(ctx)),
             ),
           ),
+          ),
         ),
       ]);
     },
-    transitionBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
+    transitionBuilder: (_, __, ___, child) => child,
   );
+}
+
+/// The popover's entrance: it grows out of its button with a slight overshoot while it fades in,
+/// and shrinks back towards the button when it closes.
+class _PopIn extends StatelessWidget {
+  const _PopIn({required this.animation, required this.origin, required this.child});
+
+  final Animation<double> animation;
+  final Alignment origin;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final fade = CurvedAnimation(parent: animation, curve: Curves.easeOut, reverseCurve: Curves.easeIn);
+    final grow = CurvedAnimation(parent: animation, curve: Curves.easeOutBack, reverseCurve: Curves.easeInCubic);
+    return FadeTransition(
+      opacity: fade,
+      child: AnimatedBuilder(
+        animation: grow,
+        builder: (_, c) => Transform(
+          alignment: origin,
+          transform: Matrix4.identity()
+            ..translateByDouble(0.0, -8 * (1 - grow.value), 0.0, 1.0)
+            ..scaleByDouble(0.9 + 0.1 * grow.value, 0.9 + 0.1 * grow.value, 1.0, 1.0),
+          child: c,
+        ),
+        child: child,
+      ),
+    );
+  }
 }
 
 Widget _head(Cockpit k, String title, {List<Widget> badges = const []}) => Padding(
@@ -139,8 +173,8 @@ Widget _segments(Cockpit k, String value, Map<String, String> items, ValueChange
               child: Container(
                 height: 26,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: value == e.key ? k.text : Colors.transparent, borderRadius: BorderRadius.circular(4)),
-                child: Text(e.value, style: TextStyle(color: value == e.key ? k.bg : k.muted, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                decoration: BoxDecoration(color: value == e.key ? k.accent : Colors.transparent, borderRadius: BorderRadius.circular(4)),
+                child: Text(e.value, style: TextStyle(color: value == e.key ? k.onAccent : k.muted, fontSize: 11.5, fontWeight: FontWeight.w600)),
               ),
             ),
           ),
@@ -253,7 +287,7 @@ class _BackgroundEditor extends StatelessWidget {
                         height: 22,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: b.color1 == pr.$2 && b.color2 == pr.$3 ? k.text : k.line, width: b.color1 == pr.$2 && b.color2 == pr.$3 ? 2 : 1),
+                          border: Border.all(color: b.color1 == pr.$2 && b.color2 == pr.$3 ? k.accent : k.line, width: b.color1 == pr.$2 && b.color2 == pr.$3 ? 2 : 1),
                           gradient: LinearGradient(colors: [Color(pr.$2), Color(pr.$3)]),
                         ),
                       ),
@@ -279,7 +313,7 @@ class _BackgroundEditor extends StatelessWidget {
                   child: Container(
                     width: 84,
                     padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: b.media == m.file ? k.text : k.line, width: b.media == m.file ? 2 : 1)),
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: b.media == m.file ? k.accent : k.line, width: b.media == m.file ? 2 : 1)),
                     child: Column(children: [
                       Icon(m.isVideo ? Icons.movie_outlined : Icons.image_outlined, size: 20, color: k.muted),
                       Text(m.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontSize: 10)),
@@ -325,7 +359,7 @@ class _Swatch extends StatelessWidget {
       child: Container(
         width: 26,
         height: 26,
-        decoration: BoxDecoration(color: Color(color), borderRadius: BorderRadius.circular(5), border: Border.all(color: selected ? k.text : k.line, width: selected ? 2 : 1)),
+        decoration: BoxDecoration(color: Color(color), borderRadius: BorderRadius.circular(5), border: Border.all(color: selected ? k.accent : k.line, width: selected ? 2 : 1)),
       ),
     );
   }
@@ -388,7 +422,7 @@ class _AnimationEditor extends StatelessWidget {
           ListTile(
             dense: true,
             contentPadding: EdgeInsets.zero,
-            leading: Icon(a.kind == e.key ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, size: 18, color: a.kind == e.key ? k.text : k.muted),
+            leading: Icon(a.kind == e.key ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, size: 18, color: a.kind == e.key ? k.accent : k.muted),
             onTap: () => set(TextAnimation(kind: e.key, speed: a.speed)),
             title: Text(e.value, style: TextStyle(color: k.text, fontSize: 12.5)),
           ),

@@ -17,7 +17,9 @@ import '../../services/operator_link.dart';
 import '../../services/recorder.dart';
 import '../../widgets/brand.dart';
 import '../../widgets/cockpit_widgets.dart';
+import '../../widgets/animated_menu.dart';
 import '../../widgets/motion.dart';
+import '../../widgets/toast.dart';
 import 'account_screens.dart';
 import 'connect_dialog.dart';
 import 'dock_view.dart';
@@ -44,7 +46,7 @@ class _OperatorScreenState extends State<OperatorScreen> {
     super.initState();
     void show(String? m) {
       if (m == null || !mounted) return;
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(m), duration: const Duration(seconds: 3)));
+      Toaster.show(context, m);
     }
 
     _workers
@@ -154,22 +156,7 @@ class _TopBar extends StatelessWidget {
           p.version.value;
           final onAir = out.channel(OutputKind.main).status.value == OutputStatus.running && !p.black.value;
           return Row(mainAxisSize: MainAxisSize.min, children: [
-            Tooltip(
-              message: onAir ? 'The audience screen is showing' : 'The audience screen is off or black',
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: onAir ? k.text : Colors.transparent,
-                  borderRadius: BorderRadius.circular(5),
-                  border: Border.all(color: onAir ? k.text : k.line),
-                ),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.circle, size: 7, color: onAir ? k.bg : k.muted),
-                  const SizedBox(width: 6),
-                  Text('LIVE', style: TextStyle(color: onAir ? k.bg : k.muted, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1)),
-                ]),
-              ),
-            ),
+            _LiveBadge(onAir: onAir),
             const SizedBox(width: 6),
             _WordToggle('LOGO', on: p.logo.value, tooltip: 'Show the church logo (L)', onTap: p.toggleLogo),
             _WordToggle('BLACK', on: p.black.value, tooltip: 'Blank the screen (B)', onTap: p.toggleBlack),
@@ -178,21 +165,155 @@ class _TopBar extends StatelessWidget {
         const SizedBox(width: 10),
         _BarIcon(label: 'Alerts', icon: Icons.notifications_none_rounded, tooltip: 'Messages on the screen', onTap: () => MessageDialog.open(context)),
         _BarIcon(label: 'Settings', icon: Icons.settings_outlined, tooltip: 'Outputs, phone remote, LED wall, operators, recording, licence', onTap: () => _MoreTools.open(context)),
-        _BarIcon(
-          label: 'Theme',
-          icon: Store.themeName == 'cockpit-light' ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
-          tooltip: 'Switch between dark and light',
-          onTap: () {
-            final name = Store.themeName == 'cockpit-light' ? 'cockpit-dark' : 'cockpit-light';
-            Store.setThemeName(name);
-            Get.changeTheme(Cockpit.themeNamed(name));
-          },
-        ),
+        const _ThemeMenuButton(),
         const SizedBox(width: 8),
         _Clock(style: AppFonts.readout(k.muted, size: 12)),
       ]),
     );
   }
+}
+
+/// LIVE in the top bar: lights up in the accent colour and breathes while the audience screen shows.
+class _LiveBadge extends StatefulWidget {
+  const _LiveBadge({required this.onAir});
+
+  final bool onAir;
+
+  @override
+  State<_LiveBadge> createState() => _LiveBadgeState();
+}
+
+class _LiveBadgeState extends State<_LiveBadge> with SingleTickerProviderStateMixin {
+  late final _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.onAir) _pulse.repeat(reverse: true);
+  }
+
+  @override
+  void didUpdateWidget(_LiveBadge old) {
+    super.didUpdateWidget(old);
+    if (widget.onAir && !_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    } else if (!widget.onAir && _pulse.isAnimating) {
+      _pulse.animateTo(0, duration: const Duration(milliseconds: 250));
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final on = widget.onAir;
+    return Tooltip(
+      message: on ? 'The audience screen is showing' : 'The audience screen is off or black',
+      child: AnimatedBuilder(
+        animation: _pulse,
+        builder: (context, _) {
+          final t = Curves.easeInOut.transform(_pulse.value);
+          return AnimatedContainer(
+            duration: const Duration(milliseconds: 320),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: on ? k.accent : Colors.transparent,
+              borderRadius: BorderRadius.circular(5),
+              border: Border.all(color: on ? k.accent : k.line),
+              boxShadow: on ? [BoxShadow(color: k.accent.withValues(alpha: 0.25 + 0.35 * t), blurRadius: 6 + 10 * t)] : const [],
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Opacity(opacity: on ? 0.55 + 0.45 * (1 - t) : 1, child: Icon(Icons.circle, size: 7, color: on ? k.onAccent : k.muted)),
+              const SizedBox(width: 6),
+              AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 250),
+                style: TextStyle(color: on ? k.onAccent : k.muted, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1),
+                child: const Text('LIVE'),
+              ),
+            ]),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Theme in the top bar: an animated menu with the six looks, each with a small colour preview.
+class _ThemeMenuButton extends StatelessWidget {
+  const _ThemeMenuButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Cockpit.of(context).isDark;
+    return Builder(
+      builder: (anchor) => _BarIcon(
+        label: 'Theme',
+        icon: dark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+        tooltip: 'Studio, Cockpit or Apple, dark or light',
+        onTap: () => showAnimatedMenu<String>(
+          anchor: anchor,
+          width: 280,
+          alignRight: true,
+          builder: (context, close) {
+            final current = Store.themeName;
+            var i = 0;
+            return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const MenuHeading('Theme'),
+              for (final e in Cockpit.themeNames.entries)
+                MenuItemRow(
+                  index: i++,
+                  title: e.value,
+                  subtitle: _blurb[e.key],
+                  checked: current == e.key,
+                  leading: _Swatch(Cockpit.byName(e.key)),
+                  onTap: () {
+                    Store.setThemeName(e.key);
+                    Get.changeTheme(Cockpit.themeNamed(e.key));
+                    close(e.key);
+                  },
+                ),
+              const SizedBox(height: 4),
+            ]);
+          },
+        ),
+      ),
+    );
+  }
+
+  static const _blurb = {
+    'studio-dark': 'Charcoal, orange accent',
+    'studio-light': 'Soft greys, orange accent',
+    'cockpit-dark': 'Instrument panel, amber',
+    'cockpit-light': 'Instrument panel, daylight',
+    'apple-dark': 'macOS style, system blue',
+    'apple-light': 'macOS style, light',
+  };
+}
+
+/// A tiny picture of a look: its background, a panel and the accent.
+class _Swatch extends StatelessWidget {
+  const _Swatch(this.c);
+
+  final Cockpit c;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 34,
+        height: 24,
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(color: c.bg, borderRadius: BorderRadius.circular(5), border: Border.all(color: c.line)),
+        child: Row(children: [
+          Expanded(child: Container(decoration: BoxDecoration(color: c.panel, borderRadius: BorderRadius.circular(2)))),
+          const SizedBox(width: 2),
+          Container(width: 7, decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(2))),
+        ]),
+      );
 }
 
 /// An icon with a small label under it (top bar).
@@ -208,7 +329,7 @@ class _BarIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = Cockpit.of(context);
-    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (on ? k.bg : k.text);
+    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (on ? k.onAccent : k.text);
     return Tooltip(
       message: tooltip ?? label,
       child: InkWell(
@@ -217,7 +338,7 @@ class _BarIcon extends StatelessWidget {
         child: Container(
           width: 58,
           height: 44,
-          decoration: BoxDecoration(color: on ? k.text : Colors.transparent, borderRadius: BorderRadius.circular(6)),
+          decoration: BoxDecoration(color: on ? k.accent : Colors.transparent, borderRadius: BorderRadius.circular(6)),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             Icon(icon, size: 17, color: fg),
             const SizedBox(height: 2),
@@ -249,8 +370,8 @@ class _WordToggle extends StatelessWidget {
         child: Container(
           margin: const EdgeInsets.only(left: 4),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(color: on ? k.text : Colors.transparent, borderRadius: BorderRadius.circular(5)),
-          child: Text(label, style: TextStyle(color: on ? k.bg : k.text, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1)),
+          decoration: BoxDecoration(color: on ? k.accent : Colors.transparent, borderRadius: BorderRadius.circular(5)),
+          child: Text(label, style: TextStyle(color: on ? k.onAccent : k.text, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1)),
         ),
       ),
     );

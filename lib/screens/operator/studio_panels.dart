@@ -29,9 +29,9 @@ class StudioChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = Cockpit.of(context);
-    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (selected ? k.bg : k.text);
+    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (selected ? k.onAccent : k.text);
     final chip = Material(
-      color: selected ? k.text : k.bezel,
+      color: selected ? k.accent : k.bezel,
       borderRadius: BorderRadius.circular(6),
       child: InkWell(
         borderRadius: BorderRadius.circular(6),
@@ -39,7 +39,7 @@ class StudioChip extends StatelessWidget {
         child: Container(
           height: 28,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: selected ? k.text : k.line)),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: selected ? k.accent : k.line)),
           child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
             if (icon != null) Icon(icon, size: 15, color: fg),
             if (icon != null && label.isNotEmpty) const SizedBox(width: 5),
@@ -216,7 +216,7 @@ class _Meter extends StatelessWidget {
             width: 3,
             height: 6.0 + i * 3,
             margin: const EdgeInsets.only(left: 2),
-            decoration: BoxDecoration(color: level > i / 5 + 0.05 ? k.text : k.line, borderRadius: BorderRadius.circular(1)),
+            decoration: BoxDecoration(color: level > i / 5 + 0.05 ? (i >= 4 ? k.red : i >= 3 ? k.amber : k.green) : k.line, borderRadius: BorderRadius.circular(1)),
           ),
       ]),
     );
@@ -393,9 +393,9 @@ class StudioStatusBar extends StatelessWidget {
           padding: const EdgeInsets.only(right: 16),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             if (icon == null)
-              Container(width: 6, height: 6, decoration: BoxDecoration(shape: BoxShape.circle, color: on ? k.text : k.muted.withValues(alpha: 0.5)))
+              Container(width: 6, height: 6, decoration: BoxDecoration(shape: BoxShape.circle, color: on ? k.green : k.muted.withValues(alpha: 0.5)))
             else
-              Icon(icon, size: 12, color: on ? k.text : k.muted),
+              Icon(icon, size: 12, color: on ? k.green : k.muted),
             const SizedBox(width: 6),
             Text(text, style: TextStyle(color: on ? k.text : k.muted, fontSize: 11)),
           ]),

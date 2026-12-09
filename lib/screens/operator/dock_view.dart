@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 
 import '../../controllers/dock.dart';
 import '../../core/cockpit.dart';
+import '../../widgets/animated_menu.dart';
 import '../../widgets/cockpit_widgets.dart';
 import 'library_panel.dart';
 import 'detect_panel.dart';
@@ -143,7 +144,19 @@ class _SlotView extends StatelessWidget {
           Expanded(
             child: DockFlat(
               on: true,
-              child: KeyedSubtree(key: ValueKey('panel-$active'), child: _panelBody(active)),
+              // Switching tabs: the new panel fades and slides in a little; unfolding grows it in.
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 260),
+                reverseDuration: const Duration(milliseconds: 120),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeIn,
+                layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
+                transitionBuilder: (c, a) => FadeTransition(
+                  opacity: a,
+                  child: SlideTransition(position: Tween(begin: const Offset(0.03, 0), end: Offset.zero).animate(a), child: c),
+                ),
+                child: KeyedSubtree(key: ValueKey('panel-$active'), child: _panelBody(active)),
+              ),
             ),
           ),
       ]),
@@ -164,13 +177,30 @@ class _Tab extends StatelessWidget {
     final info = DockController.info(slot.panels[index]);
     return InkWell(
       onTap: () => DockController.to.activate(slot.id, index),
-      child: Container(
+      child: SizedBox(
         height: 38,
-        margin: const EdgeInsets.only(right: 14),
-        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: active ? k.text : Colors.transparent, width: 2))),
-        alignment: Alignment.center,
-        child: Text(info.title,
-            style: TextStyle(color: active ? k.text : k.muted, fontSize: 12.5, fontWeight: active ? FontWeight.w700 : FontWeight.w500)),
+        child: Padding(
+          padding: const EdgeInsets.only(right: 14),
+          child: Stack(alignment: Alignment.center, children: [
+            AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 180),
+              style: TextStyle(color: active ? k.text : k.muted, fontSize: 12.5, fontWeight: active ? FontWeight.w700 : FontWeight.w500),
+              child: Text(info.title),
+            ),
+            // The underline grows out from the middle of the chosen tab.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: AnimatedScale(
+                scale: active ? 1 : 0,
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                child: Container(height: 2, color: k.accent),
+              ),
+            ),
+          ]),
+        ),
       ),
     );
   }
@@ -183,69 +213,113 @@ class _PanelMenu extends StatelessWidget {
   final DockSlot slot;
   final String panel;
 
+  void _open(BuildContext anchor) {
+    final d = DockController.to;
+    final title = DockController.info(panel).title;
+    showAnimatedMenu<void>(
+      anchor: anchor,
+      width: 260,
+      alignRight: true,
+      builder: (context, close) {
+        final locked = d.locked.value;
+        final hidden = [for (final p in DockController.panels) if (!d.isShown(p.id)) p];
+        final k = Cockpit.of(context);
+        var i = 0;
+        void run(VoidCallback f) {
+          close();
+          f();
+        }
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            MenuHeading(title, index: i++),
+            MenuItemRow(index: i++, title: 'Hide $title', icon: Icons.visibility_off_outlined, onTap: locked ? null : () => run(() => d.setShown(panel, false))),
+            if (!locked) ...[
+              MenuHeading('Move to', index: i++),
+              for (final (id, label) in d.places(except: slot.id))
+                MenuItemRow(index: i++, title: label, icon: Icons.open_with_rounded, onTap: () => run(() => d.move(panel, id))),
+              if (hidden.isNotEmpty) ...[
+                MenuHeading('Show here', index: i++),
+                for (final p in hidden)
+                  MenuItemRow(
+                    index: i++,
+                    title: p.title,
+                    icon: p.icon,
+                    onTap: () => run(() {
+                      d.setShown(p.id, true);
+                      d.move(p.id, slot.id);
+                    }),
+                  ),
+              ],
+            ],
+            Staggered(index: i++, child: Divider(height: 10, color: k.line)),
+            MenuItemRow(
+              index: i++,
+              title: locked ? 'Unlock layout' : 'Lock layout',
+              icon: locked ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
+              onTap: () => run(d.toggleLock),
+            ),
+          ]),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final k = Cockpit.of(context);
-    final d = DockController.to;
-    final locked = d.locked.value;
-    final hidden = [for (final p in DockController.panels) if (!d.isShown(p.id)) p];
-    return PopupMenuButton<String>(
-      tooltip: 'Panel menu',
-      color: k.panel,
-      padding: EdgeInsets.zero,
-      icon: Icon(Icons.menu_rounded, size: 17, color: k.muted),
-      onSelected: (v) {
-        if (v == 'hide') {
-          d.setShown(panel, false);
-        } else if (v.startsWith('move:')) {
-          d.move(panel, v.substring(5));
-        } else if (v.startsWith('add:')) {
-          final id = v.substring(4);
-          d.setShown(id, true);
-          d.move(id, slot.id);
-        } else if (v == 'lock') {
-          d.toggleLock();
-        }
-      },
-      itemBuilder: (_) => [
-        PopupMenuItem(enabled: false, height: 30, child: Text(DockController.info(panel).title.toUpperCase(), style: TextStyle(color: k.muted, fontSize: 11, letterSpacing: 1))),
-        PopupMenuItem(
-          value: 'hide',
-          enabled: !locked,
-          child: Row(children: [Icon(Icons.visibility_off_outlined, size: 18, color: k.text), const SizedBox(width: 10), Text('Hide ${DockController.info(panel).title}', style: TextStyle(color: k.text))]),
-        ),
-        if (!locked) ...[
-          const PopupMenuDivider(),
-          PopupMenuItem(enabled: false, height: 28, child: Text('Move to', style: TextStyle(color: k.muted, fontSize: 12))),
-          for (final (id, label) in d.places(except: slot.id))
-            PopupMenuItem(value: 'move:$id', child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontSize: 13))),
-          if (hidden.isNotEmpty) ...[
-            const PopupMenuDivider(),
-            PopupMenuItem(enabled: false, height: 28, child: Text('Show here', style: TextStyle(color: k.muted, fontSize: 12))),
-            for (final p in hidden)
-              PopupMenuItem(
-                value: 'add:${p.id}',
-                child: Row(children: [Icon(p.icon, size: 18, color: k.text), const SizedBox(width: 10), Text(p.title, style: TextStyle(color: k.text))]),
-              ),
-          ],
-        ],
-        const PopupMenuDivider(),
-        PopupMenuItem(
-          value: 'lock',
-          child: Row(children: [
-            Icon(locked ? Icons.lock_open_rounded : Icons.lock_outline_rounded, size: 18, color: k.text),
-            const SizedBox(width: 10),
-            Text(locked ? 'Unlock layout' : 'Lock layout', style: TextStyle(color: k.text)),
-          ]),
-        ),
-      ],
+    return Builder(
+      builder: (anchor) => IconButton(
+        tooltip: 'Panel menu',
+        visualDensity: VisualDensity.compact,
+        icon: Icon(Icons.menu_rounded, size: 17, color: k.muted),
+        onPressed: () => _open(anchor),
+      ),
     );
   }
 }
 
 /// DOCKS in the top bar: every panel with a tick. Untick to hide it, tick to bring it back.
+/// The list drops down with an animation, its rows arriving one after another.
 class DocksMenu extends StatelessWidget {
   const DocksMenu({super.key});
+
+  static void _open(BuildContext anchor) {
+    final d = DockController.to;
+    showAnimatedMenu<void>(
+      anchor: anchor,
+      width: 320,
+      builder: (context, close) => Obx(() {
+        d.version.value;
+        final locked = d.locked.value;
+        var i = 0;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            MenuHeading(locked ? 'Panels · layout locked' : 'Panels on the console', index: i++),
+            for (final p in DockController.panels)
+              MenuItemRow(
+                index: i++,
+                title: p.title,
+                subtitle: p.description,
+                icon: p.icon,
+                checked: d.isShown(p.id),
+                onTap: locked ? null : () => d.toggle(p.id),
+              ),
+            Staggered(index: i++, child: Divider(height: 10, color: Cockpit.of(context).line)),
+            MenuItemRow(index: i++, title: 'Reset layout', icon: Icons.restart_alt_rounded, onTap: locked ? null : d.reset),
+            MenuItemRow(
+              index: i++,
+              title: locked ? 'Unlock layout' : 'Lock layout',
+              icon: locked ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
+              onTap: d.toggleLock,
+            ),
+          ]),
+        );
+      }),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -255,38 +329,12 @@ class DocksMenu extends StatelessWidget {
       d.version.value;
       final locked = d.locked.value;
       return Row(mainAxisSize: MainAxisSize.min, children: [
-        MenuAnchor(
-          style: MenuStyle(backgroundColor: WidgetStatePropertyAll(k.panel)),
-          menuChildren: [
-            for (final p in DockController.panels)
-              CheckboxMenuButton(
-                value: d.isShown(p.id),
-                onChanged: locked ? null : (_) => d.toggle(p.id),
-                closeOnActivate: false,
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(p.icon, size: 16, color: k.muted),
-                    const SizedBox(width: 8),
-                    Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(p.title, style: TextStyle(color: k.text, fontSize: 13)),
-                      if (p.description.isNotEmpty) Text(p.description, style: TextStyle(color: k.muted, fontSize: 11)),
-                    ]),
-                  ]),
-                ),
-              ),
-            const Divider(height: 8),
-            MenuItemButton(
-              onPressed: locked ? null : d.reset,
-              leadingIcon: Icon(Icons.restart_alt_rounded, size: 16, color: k.muted),
-              child: Text('Reset layout', style: TextStyle(color: k.text, fontSize: 13)),
-            ),
-          ],
-          builder: (_, ctl, __) => Tooltip(
+        Builder(
+          builder: (anchor) => Tooltip(
             message: locked ? 'Panels (the layout is locked)' : 'Choose the panels on the console',
             child: InkWell(
               borderRadius: BorderRadius.circular(6),
-              onTap: () => ctl.isOpen ? ctl.close() : ctl.open(),
+              onTap: () => _open(anchor),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -306,7 +354,11 @@ class DocksMenu extends StatelessWidget {
             onTap: d.toggleLock,
             child: Padding(
               padding: const EdgeInsets.all(6),
-              child: Icon(locked ? Icons.lock_rounded : Icons.lock_open_rounded, size: 16, color: locked ? k.text : k.muted),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 260),
+                transitionBuilder: (c, a) => RotationTransition(turns: Tween(begin: -0.15, end: 0.0).animate(a), child: ScaleTransition(scale: a, child: c)),
+                child: Icon(locked ? Icons.lock_rounded : Icons.lock_open_rounded, key: ValueKey(locked), size: 16, color: locked ? k.text : k.muted),
+              ),
             ),
           ),
         ),

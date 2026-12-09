@@ -829,12 +829,12 @@ class _VerseRow extends StatelessWidget {
           margin: const EdgeInsets.only(bottom: 3),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           decoration: BoxDecoration(
-            color: selected ? k.cyan.withValues(alpha: 0.16) : Colors.transparent,
+            color: selected ? k.accent.withValues(alpha: 0.16) : Colors.transparent,
             borderRadius: BorderRadius.circular(k.apple ? 8 : 6),
-            border: Border.all(color: selected ? k.cyan : Colors.transparent),
+            border: Border.all(color: selected ? k.accent : Colors.transparent),
           ),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (number != null) SizedBox(width: 28, child: Text('$number', style: AppFonts.readout(selected ? k.cyan : k.muted, size: 12))),
+            if (number != null) SizedBox(width: 28, child: Text('$number', style: AppFonts.readout(selected ? k.accent : k.muted, size: 12))),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 if (label != null) Text(label!, style: TextStyle(color: k.cyan, fontSize: 11, fontWeight: FontWeight.w700)),
@@ -1037,11 +1037,11 @@ class _VersionTab extends StatelessWidget {
           duration: const Duration(milliseconds: 140),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
           decoration: BoxDecoration(
-            color: selected ? k.text : Colors.transparent,
+            color: selected ? k.accent : Colors.transparent,
             borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: selected ? k.text : k.line),
+            border: Border.all(color: selected ? k.accent : k.line),
           ),
-          child: Text(abbr, style: TextStyle(color: selected ? k.bg : k.text, fontSize: 11, fontWeight: FontWeight.w700)),
+          child: Text(abbr, style: TextStyle(color: selected ? k.onAccent : k.text, fontSize: 11, fontWeight: FontWeight.w700)),
         ),
       ),
     );

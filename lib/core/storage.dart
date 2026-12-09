@@ -59,8 +59,23 @@ class Store {
   static Future<void> setMicDevice(String v) => _box.write('mic_device', v);
 
   /// The console look: cockpit-dark | cockpit-light | apple-light | apple-dark.
-  static String get themeName => _box.read<String>(_theme) ?? 'cockpit-dark';
-  static Future<void> setThemeName(String v) => _box.write(_theme, v);
+  /// Before the six looks, 'cockpit-…' meant the black-and-white studio look: those saved names
+  /// become 'studio-…' once.
+  static String get themeName {
+    final v = _box.read<String>(_theme);
+    if (v == null) return 'studio-dark';
+    if (_box.read<bool>('theme_names_v2') != true) {
+      final moved = switch (v) { 'cockpit-light' || 'apple-light' => 'studio-light', _ => 'studio-dark' };
+      _box.write(_theme, moved);
+      _box.write('theme_names_v2', true);
+      return moved;
+    }
+    return v;
+  }
+  static Future<void> setThemeName(String v) async {
+    await _box.write('theme_names_v2', true);
+    await _box.write(_theme, v);
+  }
 
   /// PIN phones must type to control the presentation (made up the first time).
   static String get pin {

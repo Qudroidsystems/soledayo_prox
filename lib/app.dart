@@ -27,7 +27,7 @@ class ProxApp extends StatelessWidget {
       title: AppConfig.appName,
       debugShowCheckedModeBanner: false,
       // Cockpit or Apple, dark or light (chosen from the palette menu). Output windows are always dark.
-      theme: Cockpit.themeNamed(output ? 'cockpit-dark' : Store.themeName),
+      theme: Cockpit.themeNamed(output ? 'studio-dark' : Store.themeName),
       themeMode: ThemeMode.light,
       defaultTransition: Transition.cupertino,
       transitionDuration: const Duration(milliseconds: 350),
