@@ -14,6 +14,7 @@ import '../../services/bible_store.dart';
 import '../../services/file_chooser.dart';
 import '../../widgets/cockpit_widgets.dart';
 import '../../controllers/bible_style.dart';
+import '../../data/scripture_matcher.dart';
 import '../../data/strongs.dart';
 import 'bible_popovers.dart';
 import 'theme_editor.dart';
@@ -48,6 +49,8 @@ class _BiblePanelState extends State<BiblePanel> {
   int? _from, _to; // selected verses in the chapter view
   List<VerseHit> _hits = const [];
   List<StrongsEntry> _lex = const []; // Greek and Hebrew words for what was typed
+  List<VerseHit> _ai = const []; // closest verses by meaning (paraphrases, half-remembered verses)
+  List<int> _aiPercent = const [];
   String? _message;
 
   Presenter get p => Presenter.to;
@@ -146,11 +149,28 @@ class _BiblePanelState extends State<BiblePanel> {
       if (b == null || !mounted) return;
       final hits = b.search(t);
       _lookUpWords(t);
+      // AI search: with three words or more, also the verses closest in meaning, in any order and
+      // in modern words ("God loved the world so much he gave his son"). Ranked on the KJV.
+      final ai = <VerseHit>[];
+      final pct = <int>[];
+      if (t.trim().split(RegExp(r'\s+')).length >= 3) {
+        final en = p.kjv.value ?? b;
+        for (final c in ScriptureMatcher.of(en).rank(t, limit: 6, floor: 0.3, focus: 0.75)) {
+          if (hits.take(3).any((h) => h.ref.label == c.ref.label)) continue;
+          final v = b.verses(c.ref);
+          ai.add(VerseHit(c.ref, v.isEmpty ? c.text : v.first.$2));
+          pct.add(c.percent);
+        }
+      }
       setState(() {
         _mode = _Mode.words;
         _hits = hits;
+        _ai = ai;
+        _aiPercent = pct;
         _highlight = 0;
-        _message = hits.isEmpty ? 'No verse contains “$t”.' : '${hits.length}${hits.length >= 60 ? '+' : ''} verses contain “$t”';
+        _message = hits.isEmpty
+            ? (ai.isEmpty ? 'No verse contains “$t”.' : 'No verse has these exact words. Closest by meaning:')
+            : '${hits.length}${hits.length >= 60 ? '+' : ''} verses contain “$t”';
       });
     });
   }
@@ -686,18 +706,41 @@ class _BiblePanelState extends State<BiblePanel> {
   }
 
   Widget _wordsView(Cockpit k) {
-    if (_hits.isEmpty && _lex.isEmpty) {
+    if (_hits.isEmpty && _lex.isEmpty && _ai.isEmpty) {
       return Center(
         child: Text('Type a reference, words from a verse, or an English word for its Greek and Hebrew (“greek love”, “G26”).',
             textAlign: TextAlign.center, style: TextStyle(color: k.muted)),
       );
     }
     final lex = _lex.isEmpty ? 0 : 1;
+    final ai = _ai.isEmpty ? 0 : _ai.length + 1;
     return ListView.builder(
-      itemCount: _hits.length + lex,
+      itemCount: _hits.length + lex + ai,
       itemBuilder: (_, j) {
         if (j < lex) return _lexStrip(k);
-        final i = j - lex;
+        if (j < lex + ai) {
+          final a = j - lex;
+          if (a == 0) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 4, top: 2),
+              child: Row(children: [
+                Icon(Icons.auto_awesome_rounded, size: 13, color: k.muted),
+                const SizedBox(width: 5),
+                Text('CLOSEST BY MEANING', style: TextStyle(color: k.muted, fontSize: 10, letterSpacing: 0.8, fontWeight: FontWeight.w700)),
+              ]),
+            );
+          }
+          final h = _ai[a - 1];
+          return _VerseRow(
+            number: null,
+            label: '${h.ref.label}  ·  ${_aiPercent[a - 1]}%',
+            text: h.text,
+            selected: false,
+            onTap: () => _setText(h.ref.label.replaceAll('–', '-')),
+            onDoubleTap: () => p.showPassage(h.ref, live: true),
+          );
+        }
+        final i = j - lex - ai;
         final h = _hits[i];
         return _VerseRow(
           number: null,

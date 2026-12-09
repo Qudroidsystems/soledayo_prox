@@ -76,8 +76,10 @@ class _OperatorScreenState extends State<OperatorScreen> {
   /// Arrow keys / space / Esc / B / L drive the screens, unless the operator is typing.
   KeyEventResult _onKey(KeyEvent e) {
     if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
-    final focused = FocusManager.instance.primaryFocus?.context?.widget;
-    if (focused is EditableText) return KeyEventResult.ignored;
+    // Typing in any text box: the focus sits on the Focus widget inside the EditableText, so
+    // look up from it too (Space, L and B are letters there, not shortcuts).
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx != null && (ctx.widget is EditableText || ctx.findAncestorWidgetOfExactType<EditableText>() != null)) return KeyEventResult.ignored;
     final p = Presenter.to;
     final key = e.logicalKey;
     final down = e is KeyDownEvent;

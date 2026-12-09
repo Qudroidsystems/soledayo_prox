@@ -24,6 +24,11 @@ void main() {
     expect(r.first.percent, greaterThan(70));
   });
 
+  test('typed search: the verse with most of the words comes first', () {
+    final r = ScriptureMatcher.of(kjv).rank('god loved the world so much he gave his son', focus: 0.75, floor: 0.3);
+    expect(r.first.ref.label, 'John 3:16');
+  });
+
   test('chatter finds nothing confident', () {
     final r = ScriptureMatcher.of(kjv).rank('okay church turn to your neighbour and say good morning how are you today');
     expect(r.where((c) => c.percent > 70), isEmpty);

@@ -132,7 +132,10 @@ class ScriptureMatcher {
   int get verseCount => _refs.length;
 
   /// The closest verses to [heard] (the last 30 or so words), best first.
-  List<VerseCandidate> rank(String heard, {int limit = 8, double floor = 0.34}) {
+  /// [focus]: how much the share of [heard] found in the verse counts against the share of the
+  /// verse that was heard. Speech (a long running window) uses 0.4; a typed search, where every
+  /// word was chosen, uses more.
+  List<VerseCandidate> rank(String heard, {int limit = 8, double floor = 0.34, double focus = 0.4}) {
     final q = words(heard);
     if (q.length < 3) return const [];
     final distinct = q.toSet();
@@ -157,8 +160,8 @@ class ScriptureMatcher {
       final verseMass = _norm[e.key];
       if (verseMass <= 0) continue;
       final cover = e.value / verseMass; // share of the verse heard
-      final focus = e.value / qMass; // share of what was said that is in the verse
-      scored.add((e.key, 0.6 * cover + 0.4 * focus));
+      final said = e.value / qMass; // share of what was said that is in the verse
+      scored.add((e.key, (1 - focus) * cover + focus * said));
     }
     scored.sort((a, b) => b.$2.compareTo(a.$2));
     final pairs = {for (var i = 0; i + 1 < q.length; i++) '${q[i]} ${q[i + 1]}'};

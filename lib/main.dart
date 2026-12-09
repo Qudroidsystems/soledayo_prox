@@ -1,3 +1,4 @@
+import 'widgets/word_study.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
@@ -89,7 +90,7 @@ Future<void> main(List<String> args) async {
       if (presenter.joinedToMain) return; // the main laptop shares what is live
       final l = presenter.liveState;
       connect.sendLive(
-        text: l.text,
+        text: WordStudy.plain(l.text), // phones get the word study as plain text
         group: l.group,
         title: l.itemTitle,
         kind: l.kind,

@@ -25,6 +25,18 @@ class WordStudy {
 
   static bool isWordStudy(String text) => text.startsWith(marker);
 
+  /// For screens that show plain text (the stage display): "ἀγάπη · agápē · G26" and the meaning.
+  static String plain(String text) {
+    if (!isWordStudy(text)) return text;
+    final e = decode(text);
+    if (e == null) return '';
+    return [
+      [e.lemma, e.translit, e.id].where((x) => x.isNotEmpty).join('  ·  '),
+      e.gloss,
+      if (e.definition.isNotEmpty) e.definition,
+    ].join('\n');
+  }
+
   /// "Word study: Agápē".
   static String title(StrongsEntry e) => 'Word study: ${e.translit.isEmpty ? e.id : e.translit[0].toUpperCase() + e.translit.substring(1)}';
 }
