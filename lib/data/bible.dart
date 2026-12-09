@@ -123,6 +123,19 @@ class BibleRef {
     return '$bookName $chapter:$from–$to';
   }
 
+  /// Space after a chapter number adds the colon, so the verse can be typed next:
+  /// "john 3" → "John 3:", "1 cor 13" → "1 Corinthians 13:", "ps 23" → "Psalms 23:".
+  /// null when [typed] is not a book followed by a chapter (it already has a verse, or is a word search).
+  static String? withColon(String typed) {
+    final m = RegExp(r'^\s*([1-3]?\s*[A-Za-z][A-Za-z. ]*?)\s*(\d+)\s*$').firstMatch(typed);
+    if (m == null) return null;
+    final book = BibleBooks.find(m.group(1)!.trim());
+    if (book < 0) return null;
+    final chapter = int.parse(m.group(2)!);
+    if (chapter < 1) return null;
+    return '${BibleBooks.names[book]} $chapter:';
+  }
+
   /// Reads what the operator types: "John 3:16", "Jn 3 16-17", "1 Cor 13:4-7", "Ps 23", "psalm 23.1".
   static BibleRef? parse(String input) {
     final m = RegExp(r'^\s*([1-3]?\s*[A-Za-z][A-Za-z. ]*?)\s*(\d+)(?:\s*[:. ]\s*(\d+)(?:\s*[-–—]\s*(\d+))?)?\s*$').firstMatch(input);

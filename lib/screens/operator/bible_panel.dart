@@ -144,13 +144,31 @@ class _BiblePanelState extends State<BiblePanel> {
     final key = e.logicalKey;
     final cmd = HardwareKeyboard.instance.isMetaPressed || HardwareKeyboard.instance.isControlPressed;
 
+    // Space after the chapter adds the colon: "john 3" + Space → "John 3:", then type the verse.
+    if (key == LogicalKeyboardKey.space && _caretAtEnd) {
+      final withColon = BibleRef.withColon(_ctl.text);
+      final ref = withColon == null ? null : BibleRef.parse(withColon.substring(0, withColon.length - 1));
+      final b = p.bible.value;
+      if (withColon != null && ref != null && (b == null || b.chapterCount(ref.book) >= ref.chapter)) {
+        _setText(withColon);
+        return KeyEventResult.handled;
+      }
+    }
+
     // Space / Tab finish the book name, like EasyWorship: "1 th" → "1 Thessalonians ".
+    // A book with one chapter goes straight to its verses: "jude" + Space → "Jude 1:".
     if ((key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.tab) && _mode == _Mode.books && _candidates.isNotEmpty) {
       final t = _ctl.text.trim();
       if (RegExp(r'[A-Za-z]').hasMatch(t)) {
-        _setText('${BibleBooks.names[_candidates[_highlight.clamp(0, _candidates.length - 1)]]} ');
+        final book = _candidates[_highlight.clamp(0, _candidates.length - 1)];
+        _setText(_oneChapter(book) ? '${BibleBooks.names[book]} 1:' : '${BibleBooks.names[book]} ');
         return KeyEventResult.handled;
       }
+    }
+    if (key == LogicalKeyboardKey.space && _mode == _Mode.chapters && _book >= 0 && _oneChapter(_book) && _caretAtEnd &&
+        !RegExp(r'\d\s*$').hasMatch(_ctl.text)) {
+      _setText('${BibleBooks.names[_book]} 1:');
+      return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.arrowUp) {
       final count = _mode == _Mode.words ? _hits.length : (_mode == _Mode.books ? _candidates.length : 0);
@@ -173,6 +191,13 @@ class _BiblePanelState extends State<BiblePanel> {
     }
     return KeyEventResult.ignored;
   }
+
+  bool get _caretAtEnd {
+    final s = _ctl.selection;
+    return !s.isValid || (s.isCollapsed && s.baseOffset == _ctl.text.length);
+  }
+
+  bool _oneChapter(int book) => p.bible.value?.chapterCount(book) == 1;
 
   void _setText(String t) {
     _ctl.value = TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
