@@ -1,6 +1,8 @@
+import 'dart:io';
 import 'dart:async';
 
 import 'package:get/get.dart';
+import 'crash_log.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
@@ -95,8 +97,30 @@ class VerseListener extends GetxService {
   final Map<String, int> _recent = {}; // label → when suggested (to avoid repeats)
   DateTime _lastQuoteCheck = DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// On a Mac, macOS closes an app at once when it asks for speech recognition while it was started
+  /// from Android Studio, VS Code or Terminal (they, not SoleXpro, are asked for permission, and they
+  /// have no speech-recognition permission text). Opened from Finder or the Dock it is fine.
+  static String? get launchedFromTool {
+    if (!Platform.isMacOS) return null;
+    final by = Platform.environment['__CFBundleIdentifier'] ?? '';
+    if (by.isEmpty || by.toLowerCase().contains('soledayo') || by.toLowerCase().contains('solexpro')) return null;
+    if (by.contains('android.studio') || by.contains('jetbrains')) return 'Android Studio';
+    if (by.contains('VSCode') || by.contains('vscode')) return 'VS Code';
+    if (by.contains('Terminal') || by.contains('iterm') || by.contains('iTerm')) return 'Terminal';
+    if (by.contains('dt.Xcode')) return null; // Xcode passes the app's own permission texts
+    return by;
+  }
+
   Future<bool> _init() async {
     if (available.value) return true;
+    final tool = launchedFromTool;
+    if (tool != null) {
+      CrashLog.note('Local speech blocked: launched from $tool');
+      error.value = 'Local speech recognition cannot start while SoleXpro runs from $tool: macOS would close the app. '
+          'Open SoleXpro from Finder or the Dock, or switch to Deepgram in Settings › Transcription.';
+      return false;
+    }
+    CrashLog.note('Local speech: initialise');
     try {
       final ok = await _speech.initialize(
         onStatus: _onStatus,
@@ -119,6 +143,7 @@ class VerseListener extends GetxService {
     final b = bible?.call();
     if (b != null) Future<void>.delayed(const Duration(milliseconds: 50), () => ScriptureMatcher.warm(b));
     if (Strongs.loaded == null) Strongs.load().ignore();
+    CrashLog.note('Listen start (${engine.value})');
     if (engine.value == 'deepgram') {
       _wanted = true;
       final c = _cloud = DeepgramTranscriber(

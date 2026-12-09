@@ -107,13 +107,26 @@ class _SlotView extends StatelessWidget {
     final d = DockController.to;
     final active = slot.panels[slot.active.clamp(0, slot.panels.length - 1)];
     return Container(
-      decoration: BoxDecoration(color: k.panel, borderRadius: BorderRadius.circular(8), border: Border.all(color: k.line)),
+      decoration: BoxDecoration(
+        color: k.panel,
+        borderRadius: BorderRadius.circular(k.apple ? 12 : 10),
+        border: Border.all(color: k.apple && !k.isDark ? Colors.transparent : k.line),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: k.isDark ? 0.28 : 0.06), blurRadius: 14, offset: const Offset(0, 4))],
+      ),
       clipBehavior: Clip.antiAlias,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Container(
           height: 38,
           padding: const EdgeInsets.only(left: 10, right: 4),
-          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: slot.collapsed ? Colors.transparent : k.line))),
+          decoration: BoxDecoration(
+            // A faint sheen on the header, so each panel reads as a card.
+            gradient: LinearGradient(
+              colors: [Color.lerp(k.panel, k.text, k.isDark ? 0.035 : 0.015)!, k.panel],
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+            ),
+            border: Border(bottom: BorderSide(color: slot.collapsed ? Colors.transparent : k.line)),
+          ),
           child: Row(children: [
             Expanded(
               child: SingleChildScrollView(

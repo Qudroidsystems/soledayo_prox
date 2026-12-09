@@ -908,27 +908,6 @@ class _MiniButton extends StatelessWidget {
   final String? tooltip;
 
   @override
-  Widget build(BuildContext context) {
-    final k = Cockpit.of(context);
-    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (on ? k.onBrand : k.text);
-    final b = Material(
-      color: on ? k.brand : k.bezel,
-      borderRadius: BorderRadius.circular(6),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(6),
-        onTap: onTap,
-        child: Container(
-          height: 26,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: on ? k.brand : k.line)),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 14, color: fg),
-            const SizedBox(width: 4),
-            Text(label, style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.w600)),
-          ]),
-        ),
-      ),
-    );
-    return tooltip == null ? b : Tooltip(message: tooltip!, child: b);
-  }
+  Widget build(BuildContext context) =>
+      SoftChip(icon: icon, label: label, selected: on, onTap: onTap, tooltip: tooltip, height: 26, iconSize: 14, fontSize: 11, padding: const EdgeInsets.symmetric(horizontal: 8));
 }

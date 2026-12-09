@@ -1,3 +1,4 @@
+import 'quit_guard.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -92,6 +93,7 @@ class OutputService extends GetxService with WindowListener {
     } catch (_) {}
     windowManager.addListener(this);
     await windowManager.setPreventClose(true);
+    QuitGuard.beforeQuit = _shutDown;
     return this;
   }
 
@@ -216,6 +218,13 @@ class OutputService extends GetxService with WindowListener {
 
   @override
   void onWindowClose() async {
+    // Ask first: closing by accident during a service would black out the screens.
+    QuitGuard.beforeQuit = _shutDown;
+    if (!await QuitGuard.confirm(why: 'close button')) return;
+    await windowManager.destroy();
+  }
+
+  void _shutDown() {
     _poll?.cancel();
     try {
       beforeQuit?.call();
@@ -226,6 +235,5 @@ class OutputService extends GetxService with WindowListener {
     for (final id in _led.keys.toList()) {
       closeLed(id);
     }
-    await windowManager.destroy();
   }
 }

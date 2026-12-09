@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:camera_macos/camera_macos.dart';
 import 'package:flutter/material.dart';
+import '../services/crash_log.dart';
 
 /// A camera or capture card the Mac sees (FaceTime camera, USB camera, Blackmagic / Elgato capture).
 class CameraSource {
@@ -48,6 +49,7 @@ class CameraHub extends ChangeNotifier {
     error = '';
     notifyListeners();
     try {
+      CrashLog.note('Camera start');
       final args = await CameraMacOS.instance.initialize(
         deviceId: id.isEmpty ? null : id,
         cameraMacOSMode: CameraMacOSMode.video,

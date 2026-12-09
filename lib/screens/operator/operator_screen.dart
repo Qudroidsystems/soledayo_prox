@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -11,6 +13,7 @@ import '../../core/cockpit.dart';
 import '../../core/config.dart';
 import '../../core/fonts.dart';
 import '../../core/storage.dart';
+import '../../services/crash_log.dart';
 import '../../services/output_service.dart';
 import '../../services/connect_hub.dart';
 import '../../services/operator_link.dart';
@@ -56,6 +59,10 @@ class _OperatorScreenState extends State<OperatorScreen> {
     // A church server is set up but nobody is signed in on this laptop: ask straight away.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && Account.to.enforced && !Account.to.signedIn.value) SignInDialog.open(context);
+      if (mounted && CrashLog.lastCrash != null) {
+        Toaster.show(context, 'SoleXpro closed unexpectedly last time. What it was doing is saved in Settings › Diagnostics.',
+            duration: const Duration(seconds: 8));
+      }
     });
   }
 
@@ -136,7 +143,16 @@ class _TopBar extends StatelessWidget {
     return Container(
       height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(color: k.panel, borderRadius: BorderRadius.circular(8), border: Border.all(color: k.line)),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color.lerp(k.panel, k.text, k.isDark ? 0.04 : 0.0)!, k.panel],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+        borderRadius: BorderRadius.circular(k.apple ? 12 : 10),
+        border: Border.all(color: k.apple && !k.isDark ? Colors.transparent : k.line),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: k.isDark ? 0.3 : 0.06), blurRadius: 16, offset: const Offset(0, 4))],
+      ),
       child: Row(children: [
         const Wordmark(size: 14),
         const SizedBox(width: 18),
@@ -147,9 +163,9 @@ class _TopBar extends StatelessWidget {
         ),
         Expanded(
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            const _OutputToggle(kind: OutputKind.main, label: 'Audience', icon: Icons.desktop_windows_outlined),
-            const _OutputToggle(kind: OutputKind.stage, label: 'Stage', icon: Icons.tv_outlined),
-            _BarIcon(label: 'NDI', icon: Icons.cast_outlined, tooltip: 'NDI output for livestream software: coming in a later update', onTap: null),
+            const _OutputToggle(kind: OutputKind.main, label: 'Audience', icon: CupertinoIcons.desktopcomputer),
+            const _OutputToggle(kind: OutputKind.stage, label: 'Stage', icon: CupertinoIcons.tv),
+            _BarIcon(label: 'NDI', icon: CupertinoIcons.dot_radiowaves_left_right, tooltip: 'NDI output for livestream software: coming in a later update', onTap: null),
           ]),
         ),
         Obx(() {
@@ -163,8 +179,8 @@ class _TopBar extends StatelessWidget {
           ]);
         }),
         const SizedBox(width: 10),
-        _BarIcon(label: 'Alerts', icon: Icons.notifications_none_rounded, tooltip: 'Messages on the screen', onTap: () => MessageDialog.open(context)),
-        _BarIcon(label: 'Settings', icon: Icons.settings_outlined, tooltip: 'Outputs, phone remote, LED wall, operators, recording, licence', onTap: () => _MoreTools.open(context)),
+        _BarIcon(label: 'Alerts', icon: CupertinoIcons.bell, tooltip: 'Messages on the screen', onTap: () => MessageDialog.open(context)),
+        _BarIcon(label: 'Settings', icon: CupertinoIcons.gear_alt, tooltip: 'Outputs, phone remote, LED wall, operators, recording, licence', onTap: () => _MoreTools.open(context)),
         const _ThemeMenuButton(),
         const SizedBox(width: 8),
         _Clock(style: AppFonts.readout(k.muted, size: 12)),
@@ -254,7 +270,7 @@ class _ThemeMenuButton extends StatelessWidget {
     return Builder(
       builder: (anchor) => _BarIcon(
         label: 'Theme',
-        icon: dark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+        icon: dark ? CupertinoIcons.moon_stars : CupertinoIcons.sun_max,
         tooltip: 'Studio, Cockpit or Apple, dark or light',
         onTap: () => showAnimatedMenu<String>(
           anchor: anchor,
@@ -320,8 +336,9 @@ class _Swatch extends StatelessWidget {
       );
 }
 
-/// An icon with a small label under it (top bar).
-class _BarIcon extends StatelessWidget {
+/// An icon with a small label under it (top bar). Under the mouse a soft tile appears behind it
+/// and the icon grows a little; pressed, it dips.
+class _BarIcon extends StatefulWidget {
   const _BarIcon({required this.label, required this.icon, required this.onTap, this.tooltip, this.on = false});
 
   final String label;
@@ -331,23 +348,59 @@ class _BarIcon extends StatelessWidget {
   final bool on;
 
   @override
+  State<_BarIcon> createState() => _BarIconState();
+}
+
+class _BarIconState extends State<_BarIcon> {
+  bool _hover = false;
+  bool _down = false;
+
+  @override
   Widget build(BuildContext context) {
     final k = Cockpit.of(context);
-    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (on ? k.onBrand : k.text);
+    final w = widget;
+    final enabled = w.onTap != null;
+    final lift = enabled && _hover;
+    final fg = !enabled ? k.muted.withValues(alpha: 0.5) : (w.on ? k.onBrand : (lift ? k.text : k.text.withValues(alpha: 0.85)));
     return Tooltip(
-      message: tooltip ?? label,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(6),
-        onTap: onTap,
-        child: Container(
-          width: 58,
-          height: 44,
-          decoration: BoxDecoration(color: on ? k.brand : Colors.transparent, borderRadius: BorderRadius.circular(6)),
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(icon, size: 17, color: fg),
-            const SizedBox(height: 2),
-            Text(label, style: TextStyle(color: fg, fontSize: 9.5)),
-          ]),
+      message: w.tooltip ?? w.label,
+      waitDuration: const Duration(milliseconds: 400),
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() {
+          _hover = false;
+          _down = false;
+        }),
+        child: GestureDetector(
+          onTapDown: enabled ? (_) => setState(() => _down = true) : null,
+          onTapUp: enabled ? (_) => setState(() => _down = false) : null,
+          onTapCancel: () => setState(() => _down = false),
+          onTap: w.onTap,
+          child: AnimatedScale(
+            scale: _down ? 0.92 : 1,
+            duration: const Duration(milliseconds: 110),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              width: 58,
+              height: 44,
+              decoration: BoxDecoration(
+                color: w.on ? k.brand : (lift ? k.text.withValues(alpha: k.isDark ? 0.07 : 0.05) : Colors.transparent),
+                borderRadius: BorderRadius.circular(k.apple ? 10 : 8),
+              ),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                AnimatedScale(
+                  scale: lift ? 1.14 : 1,
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutBack,
+                  child: Icon(w.icon, size: 17, color: fg),
+                ),
+                const SizedBox(height: 2),
+                Text(w.label, style: TextStyle(color: fg, fontSize: 9.5, fontWeight: lift ? FontWeight.w600 : FontWeight.w500)),
+              ]),
+            ),
+          ),
         ),
       ),
     );
@@ -506,6 +559,8 @@ class _MoreTools {
             ]),
                 Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Divider(height: 1, color: k.line)),
                 const TranscriptionSettings(),
+                Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Divider(height: 1, color: k.line)),
+                const _Diagnostics(),
               ]),
             );
           }),
@@ -513,6 +568,51 @@ class _MoreTools {
         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
       ),
     );
+  }
+}
+
+/// Settings › Diagnostics: where the diary is, and what happened if the app closed unexpectedly.
+class _Diagnostics extends StatelessWidget {
+  const _Diagnostics();
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final crash = CrashLog.lastCrash;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Diagnostics', style: TextStyle(color: k.text, fontWeight: FontWeight.w700, fontSize: 14)),
+      const SizedBox(height: 6),
+      Text(
+        'SoleXpro keeps a diary of clicks and errors. If it ever closes by itself, send the log to support.',
+        style: TextStyle(color: k.muted, fontSize: 12),
+      ),
+      if (crash != null) ...[
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(color: k.red.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8), border: Border.all(color: k.red.withValues(alpha: 0.4))),
+          child: Text('The last session ended unexpectedly.${crash.isEmpty ? '' : '\n$crash'}', style: TextStyle(color: k.text, fontSize: 12)),
+        ),
+      ],
+      const SizedBox(height: 8),
+      Row(children: [
+        Expanded(child: SelectableText(CrashLog.folder, style: TextStyle(color: k.muted, fontSize: 11.5))),
+        CButton('Show log', icon: Icons.folder_open_rounded, height: 32, onPressed: () async {
+          final f = CrashLog.file;
+          if (f == null) return;
+          try {
+            if (Platform.isMacOS) {
+              await Process.run('open', ['-R', f.path]);
+            } else if (Platform.isWindows) {
+              await Process.run('explorer', ['/select,', f.path]);
+            } else {
+              await Process.run('xdg-open', [CrashLog.folder]);
+            }
+          } catch (_) {}
+        }),
+      ]),
+    ]);
   }
 }
 

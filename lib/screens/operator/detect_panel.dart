@@ -121,7 +121,17 @@ class _DetectPanelState extends State<DetectPanel> {
               onTap: () => SongFollower.to.on.toggle(),
             ),
         ]),
-        if (l.error.value != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(l.error.value!, style: TextStyle(color: k.red, fontSize: 12))),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: _swap(
+            l.error.value,
+            l.error.value == null
+                ? const SizedBox(width: double.infinity)
+                : Padding(padding: const EdgeInsets.only(top: 6), child: Text(l.error.value!, style: TextStyle(color: k.red, fontSize: 12))),
+          ),
+        ),
         if (on && l.heard.value.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 6),
@@ -160,13 +170,13 @@ class _DetectPanelState extends State<DetectPanel> {
       k,
       'Best Match',
       _status(k, b != null),
-      b == null
+      _swap(b?.ref.label, b == null
           ? _empty(k, l.listening.value ? 'Listening… the closest verse appears here.' : 'Start listening to find the verses being preached.')
           : SingleChildScrollView(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Expanded(child: Text(b.ref.label, style: TextStyle(color: k.text, fontWeight: FontWeight.w800, fontSize: 18))),
-                  Text('${b.percent}%', style: TextStyle(color: k.text, fontWeight: FontWeight.w800, fontSize: 18)),
+                  _Percent(b.percent, style: TextStyle(color: _tone(k, b.percent), fontWeight: FontWeight.w800, fontSize: 18)),
                 ]),
                 const SizedBox(height: 4),
                 Text(b.text, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 12, height: 1.35)),
@@ -184,9 +194,28 @@ class _DetectPanelState extends State<DetectPanel> {
                   StudioChip(label: 'Live', icon: Icons.play_arrow_rounded, selected: true, live: true, onTap: () => p.showPassage(b.ref, live: true)),
                 ]),
               ]),
-            ),
+            )),
     );
   }
+
+  /// Swaps content with a short fade, rise and scale whenever [key] changes.
+  Widget _swap(Object? key, Widget child) => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 300),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        layoutBuilder: (current, previous) => Stack(alignment: Alignment.topLeft, fit: StackFit.passthrough, children: [...previous, ?current]),
+        transitionBuilder: (c, a) => FadeTransition(
+          opacity: a,
+          child: SlideTransition(
+            position: Tween(begin: const Offset(0, 0.04), end: Offset.zero).animate(a),
+            child: ScaleTransition(scale: Tween(begin: 0.98, end: 1.0).animate(a), alignment: Alignment.topCenter, child: c),
+          ),
+        ),
+        child: KeyedSubtree(key: ValueKey(key ?? '—'), child: child),
+      );
+
+  /// Confidence colour: green when sure, orange when likely, muted below.
+  static Color _tone(Cockpit k, int percent) => percent >= 80 ? k.green : (percent >= 55 ? k.accent : k.muted);
 
   Widget _stat(Cockpit k, String label, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         Text(label.toUpperCase(), style: TextStyle(color: k.muted, fontSize: 9, letterSpacing: 0.6, fontWeight: FontWeight.w600)),
@@ -207,7 +236,7 @@ class _DetectPanelState extends State<DetectPanel> {
               separatorBuilder: (_, _) => const SizedBox(height: 6),
               itemBuilder: (_, i) {
                 final c = list[i];
-                return _Card(
+                return Appear(key: ValueKey('v${c.ref.label}'), delayMs: i * 35, child: _Card(
                   rank: i + 1,
                   title: c.ref.label,
                   percent: c.percent,
@@ -217,7 +246,7 @@ class _DetectPanelState extends State<DetectPanel> {
                   snippet: c.text,
                   onTap: () => p.showPassage(c.ref),
                   onLive: () => p.showPassage(c.ref, live: true),
-                );
+                ));
               },
             ),
     );
@@ -245,13 +274,13 @@ class _DetectPanelState extends State<DetectPanel> {
       k,
       'Best Match',
       _status(k, b != null),
-      b == null
+      _swap(b == null ? null : '${b.songId}|${b.section}', b == null
           ? _empty(k, 'Start listening to match what is being sung.')
           : SingleChildScrollView(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Expanded(child: Text(b.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontWeight: FontWeight.w800, fontSize: 18))),
-                  Text('${b.percent}%', style: TextStyle(color: k.text, fontWeight: FontWeight.w800, fontSize: 18)),
+                  _Percent(b.percent, style: TextStyle(color: _tone(k, b.percent), fontWeight: FontWeight.w800, fontSize: 18)),
                 ]),
                 Text([if (b.artist.isNotEmpty) b.artist, b.section].join(' · '), style: TextStyle(color: k.muted, fontSize: 12)),
                 const SizedBox(height: 4),
@@ -269,7 +298,7 @@ class _DetectPanelState extends State<DetectPanel> {
                   StudioChip(label: 'Live', icon: Icons.play_arrow_rounded, selected: true, live: true, onTap: () => _showSong(b, live: true)),
                 ]),
               ]),
-            ),
+            )),
     );
   }
 
@@ -286,7 +315,7 @@ class _DetectPanelState extends State<DetectPanel> {
               separatorBuilder: (_, _) => const SizedBox(height: 6),
               itemBuilder: (_, i) {
                 final c = list[i];
-                return _Card(
+                return Appear(key: ValueKey('s${c.songId}|${c.section}'), delayMs: i * 35, child: _Card(
                   rank: i + 1,
                   title: c.title,
                   percent: c.percent,
@@ -296,7 +325,7 @@ class _DetectPanelState extends State<DetectPanel> {
                   snippet: c.text.replaceAll('\n', ' / '),
                   onTap: () => _showSong(c),
                   onLive: () => _showSong(c, live: true),
-                );
+                ));
               },
             ),
     );
@@ -452,4 +481,24 @@ class _Segment extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// A percentage that counts up or down to its new value.
+class _Percent extends StatelessWidget {
+  const _Percent(this.value, {required this.style});
+
+  final int value;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(end: value.toDouble()),
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOutCubic,
+        builder: (_, v, _) => AnimatedDefaultTextStyle(
+          duration: const Duration(milliseconds: 300),
+          style: style,
+          child: Text('${v.round()}%'),
+        ),
+      );
 }

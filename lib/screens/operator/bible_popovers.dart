@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import '../../controllers/bible_style.dart';
 import '../../controllers/presenter.dart';
 import '../../core/cockpit.dart';
+import '../../widgets/cockpit_widgets.dart';
 import '../../data/strongs.dart';
 import '../../services/file_chooser.dart';
 import '../../services/media_store.dart';
@@ -23,31 +24,17 @@ class ToolIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final k0 = Cockpit.of(context);
-    final brand = live ? k0.accent : k0.brand;
-    final onBrand = live ? k0.onAccent : k0.onBrand;
-    final k = k0;
-    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (on ? onBrand : k.text);
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: on ? brand : k.bezel,
-        borderRadius: BorderRadius.circular(6),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(6),
-          onTap: onTap,
-          child: Container(
-            height: 30,
-            constraints: const BoxConstraints(minWidth: 32),
-            padding: EdgeInsets.symmetric(horizontal: label == null ? 6 : 9),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: on ? brand : k.line)),
-            child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(icon, size: 16, color: fg),
-              if (label != null) ...[const SizedBox(width: 5), Text(label!, style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600))],
-            ]),
-          ),
-        ),
-      ),
+    final k = Cockpit.of(context);
+    return SoftChip(
+      icon: icon,
+      label: label,
+      selected: on,
+      color: live ? k.accent : k.brand,
+      onTap: onTap,
+      tooltip: tooltip,
+      height: 30,
+      iconSize: 16,
+      padding: EdgeInsets.symmetric(horizontal: label == null ? 6 : 9),
     );
   }
 }

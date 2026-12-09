@@ -15,6 +15,8 @@ import 'services/display_window.dart';
 import 'services/media_store.dart';
 import 'services/output_service.dart';
 import 'services/verse_listener.dart';
+import 'services/crash_log.dart';
+import 'services/quit_guard.dart';
 import 'services/song_follower.dart';
 import 'services/recorder.dart';
 import 'services/operator_link.dart';
@@ -28,6 +30,9 @@ import 'data/models.dart';
 ///  - output: a second copy of the app, full screen on the projector / TV or the stage monitor
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  final mode0 = AppMode.detect(args);
+  await CrashLog.init(role: mode0 == AppMode.output ? 'output' : 'operator');
+  CrashLog.install();
   await GetStorage.init();
   MediaKit.ensureInitialized(); // video playback
   await MediaStore.init(); // pictures, videos and imported slides
@@ -99,5 +104,6 @@ Future<void> main(List<String> args) async {
       );
     });
     runApp(ProxApp(mode: mode));
+    QuitGuard.install();
   }
 }

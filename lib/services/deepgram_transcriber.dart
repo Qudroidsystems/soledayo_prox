@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:record/record.dart';
+import 'crash_log.dart';
 
 /// Streams the microphone (or a sound-desk input) to Deepgram and gets the words back as they
 /// are spoken: interim words first, then the finished phrase.
@@ -77,6 +78,7 @@ class DeepgramTranscriber {
         if (d.id == deviceId) device = d;
       }
     }
+    CrashLog.note('Microphone start (Deepgram), device ${device?.id ?? 'default'}');
     final stream = await _rec.startStream(RecordConfig(encoder: AudioEncoder.pcm16bits, sampleRate: 16000, numChannels: 1, device: device));
     _audio = stream.listen((chunk) {
       final ws = _ws;

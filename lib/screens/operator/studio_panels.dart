@@ -31,30 +31,8 @@ class StudioChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final k0 = Cockpit.of(context);
-    final brand = live ? k0.accent : k0.brand;
-    final onBrand = live ? k0.onAccent : k0.onBrand;
-    final k = k0;
-    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (selected ? onBrand : k.text);
-    final chip = Material(
-      color: selected ? brand : k.bezel,
-      borderRadius: BorderRadius.circular(6),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(6),
-        onTap: onTap,
-        child: Container(
-          height: 28,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: selected ? brand : k.line)),
-          child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-            if (icon != null) Icon(icon, size: 15, color: fg),
-            if (icon != null && label.isNotEmpty) const SizedBox(width: 5),
-            if (label.isNotEmpty) Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600))),
-          ]),
-        ),
-      ),
-    );
-    return tooltip == null ? chip : Tooltip(message: tooltip!, child: chip);
+    final k = Cockpit.of(context);
+    return SoftChip(icon: icon, label: label, selected: selected, color: live ? k.accent : k.brand, onTap: onTap, tooltip: tooltip);
   }
 }
 
