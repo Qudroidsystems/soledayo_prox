@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -7,7 +8,10 @@ import 'package:get/get.dart';
 import '../../controllers/presenter.dart';
 import '../../core/cockpit.dart';
 import '../../services/output_service.dart';
+import '../../services/file_chooser.dart';
+import '../../services/transcript_export.dart';
 import '../../services/verse_listener.dart';
+import '../../widgets/cockpit_widgets.dart';
 import '../../widgets/screen_message.dart';
 import 'live_panels.dart';
 
@@ -99,21 +103,28 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     Presenter.to.say('Transcript copied');
   }
 
-  /// Saves the transcript as a text file in Documents › SoleXpro Transcripts and shows it.
-  Future<void> _export() async {
+  /// Saves the transcript as a PDF or a text file, where the operator chooses.
+  Future<void> _export(String kind) async {
     if (l.lines.isEmpty) return;
+    final lines = l.lines.toList();
+    final p = Presenter.to;
+    final when = lines.first.at;
     try {
-      final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? '.';
-      final dir = Directory('$home/Documents/SoleXpro Transcripts');
-      await dir.create(recursive: true);
-      final t = DateTime.now();
-      String two(int n) => n.toString().padLeft(2, '0');
-      final f = File('${dir.path}/Transcript ${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}.${two(t.minute)}.txt');
-      await f.writeAsString(_text);
-      if (Platform.isMacOS) await Process.run('open', ['-R', f.path]);
-      Presenter.to.say('Transcript saved: ${f.path}');
+      final service = p.serviceName.value;
+      final bytes = kind == 'pdf'
+          ? await TranscriptExport.pdf(lines, title: 'Sermon transcript', subtitle: service)
+          : Uint8List.fromList(utf8.encode(TranscriptExport.text(lines, title: service.isEmpty ? 'Transcript' : '$service transcript')));
+      final path = await FileChooser.save(
+        name: TranscriptExport.fileName(when, kind),
+        bytes: bytes,
+        prompt: 'Save the transcript',
+        mime: kind == 'pdf' ? 'application/pdf' : 'text/plain',
+      );
+      if (path == null) return;
+      if (Platform.isMacOS) await Process.run('open', ['-R', path]);
+      p.say('Transcript saved: $path');
     } catch (e) {
-      Presenter.to.say('Could not save the transcript: $e');
+      p.say('Could not save the transcript: $e');
     }
   }
 
@@ -131,7 +142,17 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
             StudioChip(label: on ? 'Live' : 'Off', icon: on ? Icons.graphic_eq_rounded : Icons.mic_off_outlined, selected: on, onTap: l.toggle,
                 tooltip: on ? 'Stop transcribing' : 'Start transcribing'),
             StudioChip(label: 'Copy', icon: Icons.copy_rounded, onTap: lines.isEmpty ? null : _copy),
-            StudioChip(label: 'Export', icon: Icons.download_rounded, onTap: lines.isEmpty ? null : _export, tooltip: 'Save as a text file'),
+            PopupMenuButton<String>(
+              enabled: lines.isNotEmpty,
+              tooltip: 'Save the transcript',
+              color: k.panel,
+              onSelected: _export,
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'pdf', child: Text('Export as PDF…', style: TextStyle(color: k.text))),
+                PopupMenuItem(value: 'txt', child: Text('Export as text…', style: TextStyle(color: k.text))),
+              ],
+              child: IgnorePointer(child: StudioChip(label: 'Export', icon: Icons.download_rounded, onTap: lines.isEmpty ? null : () {})),
+            ),
             StudioChip(label: 'Clear', icon: Icons.delete_outline_rounded, onTap: lines.isEmpty ? null : l.clearTranscript),
           ]),
           const SizedBox(height: 8),
@@ -163,7 +184,12 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
               ),
             ),
             const SizedBox(width: 8),
-            _Dot(on: on),
+            Tooltip(
+              message: l.engine.value == 'deepgram' ? 'Deepgram (cloud) · change in Settings' : 'This computer · change in Settings',
+              child: CTag(l.engine.value == 'deepgram' ? 'DG' : 'LOCAL', color: k.muted, outline: true),
+            ),
+            const SizedBox(width: 6),
+            _Meter(level: on ? l.level.value : 0),
           ]),
         ]),
       );
@@ -171,19 +197,27 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
   }
 }
 
-class _Dot extends StatelessWidget {
-  const _Dot({required this.on});
+/// The input signal: five bars that light with the level.
+class _Meter extends StatelessWidget {
+  const _Meter({required this.level});
 
-  final bool on;
+  final double level;
 
   @override
   Widget build(BuildContext context) {
     final k = Cockpit.of(context);
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      width: 12,
-      height: 12,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: on ? k.text : k.line, border: Border.all(color: k.muted)),
+    return Tooltip(
+      message: 'Microphone signal',
+      child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+        for (var i = 0; i < 5; i++)
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 90),
+            width: 3,
+            height: 6.0 + i * 3,
+            margin: const EdgeInsets.only(left: 2),
+            decoration: BoxDecoration(color: level > i / 5 + 0.05 ? k.text : k.line, borderRadius: BorderRadius.circular(1)),
+          ),
+      ]),
     );
   }
 }

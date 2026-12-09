@@ -39,6 +39,8 @@ dependencies:
   image: 4.5.4
   speech_to_text: ^7.4.0
   camera_macos: ^0.1.1 # live cameras and capture cards (LED camera zones, camera backgrounds)
+  record: ^6.2.1
+  pdf: ^3.11.0
 
 dev_dependencies:
   flutter_test:

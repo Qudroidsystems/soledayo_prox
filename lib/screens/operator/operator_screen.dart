@@ -23,6 +23,7 @@ import 'connect_dialog.dart';
 import 'dock_view.dart';
 import 'message_dialog.dart';
 import 'studio_panels.dart';
+import 'transcription_settings.dart';
 import 'operators_dialog.dart';
 import 'stage_designer.dart';
 import 'license_dialog.dart';
@@ -298,7 +299,9 @@ class _MoreTools {
           width: 640,
           child: Builder(builder: (context) {
             final p = Presenter.to;
-            return Wrap(spacing: 8, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            return SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Wrap(spacing: 8, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
         const _OutputControl(kind: OutputKind.main),
               const _OutputControl(kind: OutputKind.stage),
               Obx(() {
@@ -373,7 +376,11 @@ class _MoreTools {
               const _RecordButton(),
               const LicenseBadge(),
               const AccountChip(),
-            ]);
+            ]),
+                Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Divider(height: 1, color: k.line)),
+                const TranscriptionSettings(),
+              ]),
+            );
           }),
         ),
         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],

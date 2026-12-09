@@ -44,6 +44,20 @@ class Store {
   static Set<String> get removedBundledBibles => {for (final x in (_box.read<List>('removed_bundled_bibles') ?? const [])) '$x'};
   static Future<void> setRemovedBundledBibles(List<String> v) => _box.write('removed_bundled_bibles', v);
 
+  /// Transcription: 'local' (the computer's own speech recognition) or 'deepgram' (cloud).
+  static String get transcribeEngine => _box.read<String>('transcribe_engine') ?? 'local';
+  static Future<void> setTranscribeEngine(String v) => _box.write('transcribe_engine', v);
+  static String get deepgramKey => _box.read<String>('deepgram_key') ?? '';
+  static Future<void> setDeepgramKey(String v) => _box.write('deepgram_key', v.trim());
+  static String get deepgramModel => _box.read<String>('deepgram_model') ?? 'nova-3';
+  static Future<void> setDeepgramModel(String v) => _box.write('deepgram_model', v);
+  static String get transcribeLanguage => _box.read<String>('transcribe_language') ?? 'en';
+  static Future<void> setTranscribeLanguage(String v) => _box.write('transcribe_language', v);
+
+  /// The microphone or sound-desk input to listen to (its id; empty = the computer's default).
+  static String get micDevice => _box.read<String>('mic_device') ?? '';
+  static Future<void> setMicDevice(String v) => _box.write('mic_device', v);
+
   /// The console look: cockpit-dark | cockpit-light | apple-light | apple-dark.
   static String get themeName => _box.read<String>(_theme) ?? 'cockpit-dark';
   static Future<void> setThemeName(String v) => _box.write(_theme, v);

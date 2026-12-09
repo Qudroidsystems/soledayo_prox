@@ -66,4 +66,36 @@ class FileChooser {
     }
     return '${r.stdout}'.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
   }
+
+  /// Opens the computer's Save window with [name] filled in, and writes [bytes] where the user
+  /// chose. Returns the path, or null when cancelled.
+  static Future<String?> save({required String name, required Uint8List bytes, required String prompt, String mime = 'application/octet-stream'}) async {
+    if (Platform.isMacOS) {
+      final safeName = name.replaceAll('"', "'");
+      final safePrompt = prompt.replaceAll('"', "'");
+      final r = await Process.run('/usr/bin/osascript', [
+        '-e',
+        'POSIX path of (choose file name with prompt "$safePrompt" default name "$safeName" default location (path to documents folder))',
+      ]);
+      if (r.exitCode != 0) {
+        if ('${r.stderr}'.contains('-128')) return null; // Cancel
+        throw Exception('The save window could not open: ${'${r.stderr}'.trim()}');
+      }
+      var path = '${r.stdout}'.trim();
+      if (path.isEmpty) return null;
+      final ext = name.contains('.') ? name.substring(name.lastIndexOf('.')) : '';
+      if (ext.isNotEmpty && !path.toLowerCase().endsWith(ext.toLowerCase())) path = '$path$ext';
+      await File(path).writeAsBytes(bytes, flush: true);
+      return path;
+    }
+    final uri = await FilePicker.saveFile(fileName: name, bytes: bytes, mimeType: mime, dialogTitle: prompt);
+    if (uri == null) return null;
+    if (uri.scheme == 'file') {
+      final f = File.fromUri(uri);
+      // Some platforms only return the path: make sure the file holds the bytes.
+      if (!f.existsSync() || f.lengthSync() == 0) await f.writeAsBytes(bytes, flush: true);
+      return f.path;
+    }
+    return uri.toString();
+  }
 }
