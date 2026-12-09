@@ -60,7 +60,7 @@ class DockController extends GetxController {
     DockPanelInfo('preview', 'Preview', Icons.preview_outlined, description: 'The next slide'),
     DockPanelInfo('slides', 'Slides', Icons.view_module_outlined, description: 'The slides of the selected item'),
     DockPanelInfo('announce', 'Announce', Icons.campaign_outlined, description: 'Ticker, banner and alert messages'),
-    DockPanelInfo('detect', 'Live', Icons.hearing_outlined, description: 'Verses detected from the sermon'),
+    DockPanelInfo('detect', 'Live detection', Icons.hearing_outlined, description: 'Verses, songs and Greek or Hebrew words heard live'),
     DockPanelInfo('media', 'Media', Icons.perm_media_outlined, description: 'Pictures and videos'),
     DockPanelInfo('queue', 'Queue', Icons.queue_music_rounded, description: 'The service order and setlists'),
   ];

@@ -23,7 +23,9 @@ for b in order:
             # Group neighbouring words that share the same Strong's numbers: "In the beginning<H7225>".
             groups = []
             for w in j.get('words', []):
-                tags = tuple(t for t in (norm(s) for s in (w.get('strongs') or [])) if t)
+                # The package's 'strongs' list leaves out some short numbers (G25, G26…): read the lemma too.
+                raw = list(w.get('strongs') or []) + re.findall(r'strong:([GH]\d+[a-z]?)', w.get('lemma') or '')
+                tags = tuple(dict.fromkeys(t for t in (norm(s) for s in raw) if t))
                 if groups and groups[-1][1] == tags and tags:
                     groups[-1][0].append(w['text'])
                 else:

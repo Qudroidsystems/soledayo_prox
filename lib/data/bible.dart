@@ -273,6 +273,17 @@ class Bible {
   }
 
   /// Verses containing every word of [query] ("love neighbour"), first [limit] in Bible order.
+  /// Every verse in order: (book index, chapter, verse, text).
+  Iterable<(int, int, int, String)> get allVerses sync* {
+    for (var b = 0; b < _books.length; b++) {
+      for (var c = 0; c < _books[b].length; c++) {
+        for (var v = 0; v < _books[b][c].length; v++) {
+          yield (b, c + 1, v + 1, _books[b][c][v]);
+        }
+      }
+    }
+  }
+
   List<VerseHit> search(String query, {int limit = 60}) {
     final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.length > 1).toList();
     if (words.isEmpty) return const [];

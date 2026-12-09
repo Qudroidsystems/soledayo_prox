@@ -5,6 +5,8 @@ import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import '../data/bible.dart';
+import '../data/scripture_matcher.dart';
+import '../data/strongs.dart';
 import '../data/verse_detector.dart';
 
 /// Listens to the preacher through the laptop's microphone (or the sound desk feed) and suggests
@@ -31,8 +33,33 @@ class VerseListener extends GetxService {
   /// Show each new suggestion in the slide grid straight away (never live).
   final RxBool autoPreview = false.obs;
 
-  /// Scripture follows the sermon: each verse heard goes straight to the screen (live).
-  final RxBool autoLive = false.obs;
+  /// Scripture follows the sermon: a spoken reference ("John three sixteen") goes straight to the
+  /// screen (live). Semantic matches never go live by themselves.
+  final RxBool autoLive = true.obs;
+
+  /// What to listen for: 'bible' (verses, Greek and Hebrew words) or 'songs' (what is being sung).
+  final RxString mode = 'bible'.obs;
+
+  /// The best verse for what was just said, and how sure: TRACKING while the phrase is still
+  /// being heard, FINAL once it is finished (or a reference was spoken).
+  final Rxn<VerseCandidate> best = Rxn<VerseCandidate>();
+  final RxBool bestFinal = false.obs;
+  final RxInt searchMs = 0.obs;
+  final RxList<VerseCandidate> candidates = <VerseCandidate>[].obs;
+
+  /// Songs mode: the library songs closest to what is being sung.
+  final RxList<SongCandidate> songCandidates = <SongCandidate>[].obs;
+
+  /// The library songs to match in songs mode: (id, title, artist, [(section, text)]).
+  List<(int, String, String, List<(String, String)>)> Function()? songs;
+
+  /// Greek and Hebrew words heard ("agape", "shalom"), newest first.
+  final RxList<SpokenWord> spoken = <SpokenWord>[].obs;
+
+  /// Called when a Greek or Hebrew word is heard.
+  void Function(SpokenWord w)? onSpokenWord;
+  final Map<String, int> _recentWords = {};
+  DateTime _lastRank = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// Called with the latest words heard (lyrics follow the singing).
   void Function(String words)? onWords;
@@ -70,6 +97,10 @@ class VerseListener extends GetxService {
 
   Future<void> start() async {
     error.value = null;
+    // Get the matchers ready while the microphone starts.
+    final b = bible?.call();
+    if (b != null) Future<void>.delayed(const Duration(milliseconds: 50), () => ScriptureMatcher.warm(b));
+    if (Strongs.loaded == null) Strongs.load().ignore();
     if (!await _init()) return;
     _wanted = true;
     await _listen();
@@ -116,10 +147,13 @@ class VerseListener extends GetxService {
     }
   }
 
-  void _onResult(SpeechRecognitionResult r) {
-    final words = r.recognizedWords;
+  void _onResult(SpeechRecognitionResult r) => handleWords(r.recognizedWords, isFinal: r.finalResult);
+
+  /// Words from a speech engine (the computer's own, or Deepgram): the phrase so far, and whether
+  /// it is finished.
+  void handleWords(String words, {required bool isFinal}) {
     final text = '$_finalText $words';
-    if (r.finalResult) {
+    if (isFinal) {
       _finalText = _tail(text, 60);
       _transcript.write('$words ');
       if (words.trim().isNotEmpty) {
@@ -135,10 +169,64 @@ class VerseListener extends GetxService {
           ..write(keep);
       }
     }
-    if (!r.finalResult) partial.value = words;
+    if (!isFinal) partial.value = words;
     heard.value = _tail(text, 30);
     onWords?.call(_tail(text, 16));
-    _detect(_tail(text, 30), finished: r.finalResult);
+    if (mode.value == 'songs') {
+      _rankSongs(_tail(text, 20), finished: isFinal);
+    } else {
+      _detect(_tail(text, 30), finished: isFinal);
+      if (isFinal) _greekHebrew(words, _tail(text, 24));
+    }
+  }
+
+  void _rankSongs(String text, {required bool finished}) {
+    final now = DateTime.now();
+    if (!finished && now.difference(_lastRank).inMilliseconds < 900) return;
+    _lastRank = now;
+    final list = songs?.call();
+    if (list == null || list.isEmpty) return;
+    final sw = Stopwatch()..start();
+    final r = SongMatcher.rank(list, text);
+    searchMs.value = sw.elapsedMilliseconds;
+    if (r.isNotEmpty) songCandidates.assignAll(r);
+  }
+
+  /// Greek and Hebrew words in what was said: "the Greek word agape" → G26.
+  /// Also "the Greek word for love" / "what's the Hebrew for peace": the English word is looked up.
+  void _greekHebrew(String words, String recent) {
+    final s = Strongs.loaded;
+    if (s == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _recentWords.removeWhere((_, t) => now - t > 60000);
+    for (final w in [...s.wordForPhrases(recent), ...s.spokenWords(words)]) {
+      if (w.score < 0.75 || _recentWords.containsKey(w.entry.id)) continue;
+      _recentWords[w.entry.id] = now;
+      spoken.insert(0, w);
+      if (spoken.length > 6) spoken.removeRange(6, spoken.length);
+      onSpokenWord?.call(w);
+    }
+  }
+
+  /// Puts [c] first among the candidates (replacing the same verse) and makes it the best match
+  /// when it is surer than the one shown.
+  void _consider(List<VerseCandidate> found, {required bool finished, required int ms}) {
+    if (found.isEmpty) return;
+    searchMs.value = ms;
+    final merged = <String, VerseCandidate>{};
+    for (final c in [...found, ...candidates]) {
+      final k = c.ref.label;
+      final had = merged[k];
+      if (had == null || c.confidence > had.confidence) merged[k] = c;
+    }
+    final list = merged.values.toList()..sort((a, b) => b.confidence.compareTo(a.confidence));
+    candidates.assignAll(list.take(10));
+    final top = found.first;
+    final cur = best.value;
+    if (cur == null || top.tier == MatchTier.direct || top.confidence >= cur.confidence || bestFinal.value) {
+      best.value = top;
+      bestFinal.value = finished || top.tier == MatchTier.direct;
+    }
   }
 
   /// The last [n] words of [s].
@@ -148,20 +236,50 @@ class VerseListener extends GetxService {
   }
 
   void _detect(String text, {required bool finished}) {
+    final b = bible?.call();
     for (final v in VerseDetector.references(text, context: _context)) {
       // "John three…" may still become "John three sixteen": wait for the end of the phrase.
       if (v.ref.from == null && !finished) continue;
       _context = v.ref;
       _offer(v);
+      final verses = b?.verses(v.ref) ?? const [];
+      _consider([
+        VerseCandidate(
+          ref: v.ref,
+          text: verses.isEmpty ? v.heard : verses.map((e) => e.$2).join(' '),
+          confidence: v.ref.from == null ? 0.9 : 0.99,
+          tier: MatchTier.direct,
+          wordsMatched: v.heard.split(' ').length,
+          wordsHeard: v.heard.split(' ').length,
+        ),
+      ], finished: true, ms: 0);
+    }
+    // Paraphrases and verses read from any version: ranked against every verse, about once a second.
+    final now0 = DateTime.now();
+    if (b != null && (finished || now0.difference(_lastRank).inMilliseconds > 1200)) {
+      _lastRank = now0;
+      final sw = Stopwatch()..start();
+      final r = ScriptureMatcher.of(b).rank(text, limit: 8);
+      _consider(r, finished: finished, ms: sw.elapsedMilliseconds);
     }
     // Matching against every verse takes a moment, so read-aloud verses are checked every 2 seconds.
     final now = DateTime.now();
-    final b = bible?.call();
     if (b != null && now.difference(_lastQuoteCheck).inMilliseconds > 2000) {
       _lastQuoteCheck = now;
       for (final v in VerseDetector.quotes(b, text)) {
         _context = v.ref;
         _offer(v);
+        final verses = b.verses(v.ref);
+        _consider([
+          VerseCandidate(
+            ref: v.ref,
+            text: verses.isEmpty ? v.heard : verses.first.$2,
+            confidence: 0.95,
+            tier: MatchTier.quote,
+            wordsMatched: v.heard.split(' ').length,
+            wordsHeard: v.heard.split(' ').length,
+          ),
+        ], finished: finished, ms: 0);
       }
     }
   }
@@ -187,6 +305,12 @@ class VerseListener extends GetxService {
 
   void clear() {
     suggestions.clear();
+    candidates.clear();
+    songCandidates.clear();
+    spoken.clear();
+    _recentWords.clear();
+    best.value = null;
+    bestFinal.value = false;
     _recent.clear();
     _finalText = '';
     heard.value = '';

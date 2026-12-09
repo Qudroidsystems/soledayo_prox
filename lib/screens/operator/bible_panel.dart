@@ -47,6 +47,7 @@ class _BiblePanelState extends State<BiblePanel> {
   int _chapter = 0;
   int? _from, _to; // selected verses in the chapter view
   List<VerseHit> _hits = const [];
+  List<StrongsEntry> _lex = const []; // Greek and Hebrew words for what was typed
   String? _message;
 
   Presenter get p => Presenter.to;
@@ -70,10 +71,22 @@ class _BiblePanelState extends State<BiblePanel> {
     _message = null;
     if (t.isEmpty) {
       setState(() {
+        _lex = const [];
         _mode = _Mode.books;
         _candidates = const [];
         _book = -1;
       });
+      return;
+    }
+    // "G26", "H7965", "greek love", "hebrew peace": straight to the Greek and Hebrew words.
+    final lexOnly = RegExp(r'^(?:[GHgh]\d{1,5}|(?:greek|hebrew|strongs?|strong.s)\s+[A-Za-z]+)$').hasMatch(t);
+    if (lexOnly) {
+      setState(() {
+        _mode = _Mode.words;
+        _hits = const [];
+        _candidates = const [];
+      });
+      _lookUpWords(t);
       return;
     }
     final hasDigitAfterBook = RegExp(r'[A-Za-z].*\d').hasMatch(t);
@@ -132,6 +145,7 @@ class _BiblePanelState extends State<BiblePanel> {
       final b = p.bible.value;
       if (b == null || !mounted) return;
       final hits = b.search(t);
+      _lookUpWords(t);
       setState(() {
         _mode = _Mode.words;
         _hits = hits;
@@ -140,6 +154,60 @@ class _BiblePanelState extends State<BiblePanel> {
       });
     });
   }
+
+  /// The Greek and Hebrew words for one English word ("love" → agapē, phileō, ʼâhab…).
+  Future<void> _lookUpWords(String t) async {
+    final m = RegExp(r'^(?:(greek|hebrew|strongs?|strong.s)\s+)?([A-Za-z]+\d*)$', caseSensitive: false).firstMatch(t.trim());
+    if (m == null) {
+      if (_lex.isNotEmpty) setState(() => _lex = const []);
+      return;
+    }
+    final lang = switch (m.group(1)?.toLowerCase()) { 'greek' => 'G', 'hebrew' => 'H', _ => null };
+    Strongs s;
+    try {
+      s = Strongs.loaded ?? await Strongs.load();
+    } catch (_) {
+      return;
+    }
+    if (!mounted || _ctl.text.trim() != t.trim()) return;
+    final found = s.forEnglish(m.group(2)!, language: lang, limit: 10);
+    setState(() {
+      _lex = found;
+      if (found.isEmpty && _hits.isEmpty && m.group(1) != null) _message = 'No Greek or Hebrew word for “${m.group(2)}”.';
+    });
+  }
+
+  Widget _lexStrip(Cockpit k) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('GREEK AND HEBREW', style: TextStyle(color: k.muted, fontSize: 10, letterSpacing: 0.8, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final e in _lex)
+              Builder(
+                builder: (c) => Tooltip(
+                  message: '${e.id} · ${e.gloss}',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => showStrongsCard(c, e.id),
+                    onDoubleTap: () => p.showWordStudy(e, live: true),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                      decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.line)),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text(e.lemma, style: TextStyle(color: k.text, fontSize: 14)),
+                        const SizedBox(width: 6),
+                        Text(e.translit, style: TextStyle(color: k.text, fontSize: 12, fontStyle: FontStyle.italic)),
+                        const SizedBox(width: 6),
+                        Text(e.id, style: TextStyle(color: k.muted, fontSize: 10, fontWeight: FontWeight.w700)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
+        ]),
+      );
 
   // ------------------------------------------------------------------ keys
 
@@ -618,12 +686,18 @@ class _BiblePanelState extends State<BiblePanel> {
   }
 
   Widget _wordsView(Cockpit k) {
-    if (_hits.isEmpty) {
-      return Center(child: Text('Type a reference, or words from a verse.', textAlign: TextAlign.center, style: TextStyle(color: k.muted)));
+    if (_hits.isEmpty && _lex.isEmpty) {
+      return Center(
+        child: Text('Type a reference, words from a verse, or an English word for its Greek and Hebrew (“greek love”, “G26”).',
+            textAlign: TextAlign.center, style: TextStyle(color: k.muted)),
+      );
     }
+    final lex = _lex.isEmpty ? 0 : 1;
     return ListView.builder(
-      itemCount: _hits.length,
-      itemBuilder: (_, i) {
+      itemCount: _hits.length + lex,
+      itemBuilder: (_, j) {
+        if (j < lex) return _lexStrip(k);
+        final i = j - lex;
         final h = _hits[i];
         return _VerseRow(
           number: null,

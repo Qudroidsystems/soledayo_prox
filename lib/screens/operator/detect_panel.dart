@@ -1,0 +1,449 @@
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+import '../../controllers/presenter.dart';
+import '../../core/cockpit.dart';
+import '../../data/models.dart';
+import '../../data/scripture_matcher.dart';
+import '../../data/strongs.dart';
+import '../../services/song_follower.dart';
+import '../../services/verse_listener.dart';
+import '../../widgets/cockpit_widgets.dart';
+import 'studio_panels.dart';
+
+/// Live detection: listens to the sermon (or the singing) and shows the best match with how sure
+/// it is, every close match below it, and Greek or Hebrew words as word studies.
+class DetectPanel extends StatefulWidget {
+  const DetectPanel({super.key});
+
+  @override
+  State<DetectPanel> createState() => _DetectPanelState();
+}
+
+class _DetectPanelState extends State<DetectPanel> {
+  double _split = 0.5; // share of the height for Best Match
+
+  VerseListener get l => VerseListener.to;
+  Presenter get p => Presenter.to;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _controls(k),
+        const SizedBox(height: 8),
+        Obx(() => l.mode.value == 'bible' && l.spoken.isNotEmpty ? _WordCard(word: l.spoken.first) : const SizedBox.shrink()),
+        Expanded(
+          child: LayoutBuilder(builder: (context, box) {
+            final h = box.maxHeight;
+            final top = (h * _split).clamp(90.0, (h - 90).clamp(90.0, double.infinity));
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              SizedBox(height: top, child: Obx(() => l.mode.value == 'songs' ? _bestSong(k) : _bestVerse(k))),
+              MouseRegion(
+                cursor: SystemMouseCursors.resizeRow,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onVerticalDragUpdate: (d) => setState(() => _split = ((top + d.delta.dy) / h).clamp(0.15, 0.85)),
+                  onDoubleTap: () => setState(() => _split = 0.5),
+                  child: SizedBox(
+                    height: 12,
+                    child: Center(child: Container(width: 36, height: 3, decoration: BoxDecoration(color: k.line, borderRadius: BorderRadius.circular(2)))),
+                  ),
+                ),
+              ),
+              Expanded(child: Obx(() => l.mode.value == 'songs' ? _songIndex(k) : _verseIndex(k))),
+            ]);
+          }),
+        ),
+      ]),
+    );
+  }
+
+  Widget _controls(Cockpit k) {
+    return Obx(() {
+      final on = l.listening.value;
+      final songs = l.mode.value == 'songs';
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          StudioChip(
+            label: on ? 'Listening' : 'Listen',
+            icon: on ? Icons.mic_rounded : Icons.mic_none_rounded,
+            selected: on,
+            tooltip: 'Listen to the sermon or the singing',
+            onTap: l.toggle,
+          ),
+          const SizedBox(width: 6),
+          _Segment(
+            items: const {'bible': 'Bible', 'songs': 'Songs'},
+            value: l.mode.value,
+            onChanged: (v) {
+              l.mode.value = v;
+              if (v == 'songs') SongFollower.to.on.value = true;
+            },
+          ),
+          const Spacer(),
+          Tooltip(
+            message: 'Clear the matches',
+            child: IconButton(visualDensity: VisualDensity.compact, icon: Icon(Icons.clear_all_rounded, size: 18, color: k.muted), onPressed: l.clear),
+          ),
+        ]),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          if (!songs) ...[
+            StudioChip(
+              label: 'Auto-live',
+              icon: Icons.bolt_rounded,
+              selected: l.autoLive.value,
+              tooltip: 'Spoken references ("John three sixteen") and Greek or Hebrew words go straight to the screens',
+              onTap: () => l.autoLive.toggle(),
+            ),
+            StudioChip(
+              label: 'Auto-preview',
+              icon: Icons.visibility_outlined,
+              selected: l.autoPreview.value,
+              tooltip: 'Show each verse found in the slides straight away (never live)',
+              onTap: () => l.autoPreview.toggle(),
+            ),
+          ] else
+            StudioChip(
+              label: SongFollower.to.following.value.isEmpty ? 'Follow singing' : 'Following · ${SongFollower.to.following.value}',
+              icon: Icons.queue_music_rounded,
+              selected: SongFollower.to.on.value,
+              tooltip: 'The live song moves to the slide being sung',
+              onTap: () => SongFollower.to.on.toggle(),
+            ),
+        ]),
+        if (l.error.value != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(l.error.value!, style: TextStyle(color: k.text, fontSize: 12))),
+        if (on && l.heard.value.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('… ${l.heard.value}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 11, fontStyle: FontStyle.italic)),
+          ),
+      ]);
+    });
+  }
+
+  Widget _box(Cockpit k, String title, Widget trailing, Widget child) => Container(
+        decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(8), border: Border.all(color: k.line)),
+        padding: const EdgeInsets.all(10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Text(title, style: TextStyle(color: k.text, fontWeight: FontWeight.w700, fontSize: 13))),
+            trailing,
+          ]),
+          const SizedBox(height: 8),
+          Expanded(child: child),
+        ]),
+      );
+
+  Widget _status(Cockpit k, bool hasMatch) {
+    final on = l.listening.value;
+    if (!on && !hasMatch) return CTag('IDLE', color: k.muted, outline: true);
+    if (hasMatch && l.bestFinal.value) return CTag('FINAL', color: k.text);
+    return CTag('TRACKING', color: k.text, outline: true);
+  }
+
+  Widget _empty(Cockpit k, String text) =>
+      Center(child: Text(text, textAlign: TextAlign.center, style: TextStyle(color: k.muted, fontSize: 12)));
+
+  Widget _bestVerse(Cockpit k) {
+    final b = l.best.value;
+    return _box(
+      k,
+      'Best Match',
+      _status(k, b != null),
+      b == null
+          ? _empty(k, l.listening.value ? 'Listening… the closest verse appears here.' : 'Start listening to find the verses being preached.')
+          : SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text(b.ref.label, style: TextStyle(color: k.text, fontWeight: FontWeight.w800, fontSize: 18))),
+                  Text('${b.percent}%', style: TextStyle(color: k.text, fontWeight: FontWeight.w800, fontSize: 18)),
+                ]),
+                const SizedBox(height: 4),
+                Text(b.text, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 12, height: 1.35)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 14, runSpacing: 6, children: [
+                  _stat(k, 'Confidence', '${b.percent}%'),
+                  _stat(k, 'Match tier', b.tier.label),
+                  _stat(k, 'Words matched', b.tier == MatchTier.direct ? 'Reference' : '${b.wordsMatched} of ${b.wordsHeard}'),
+                  _stat(k, 'Search time', '${l.searchMs.value} ms'),
+                ]),
+                const SizedBox(height: 8),
+                Row(children: [
+                  StudioChip(label: 'Show', icon: Icons.visibility_outlined, onTap: () => p.showPassage(b.ref)),
+                  const SizedBox(width: 6),
+                  StudioChip(label: 'Live', icon: Icons.play_arrow_rounded, selected: true, onTap: () => p.showPassage(b.ref, live: true)),
+                ]),
+              ]),
+            ),
+    );
+  }
+
+  Widget _stat(Cockpit k, String label, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Text(label.toUpperCase(), style: TextStyle(color: k.muted, fontSize: 9, letterSpacing: 0.6, fontWeight: FontWeight.w600)),
+        Text(value, style: TextStyle(color: k.text, fontSize: 12, fontWeight: FontWeight.w600)),
+      ]);
+
+  Widget _verseIndex(Cockpit k) {
+    final list = l.candidates.toList();
+    final version = p.kjv.value?.translation ?? 'KJV';
+    return _box(
+      k,
+      'Candidate Index',
+      Text('${list.length} ${list.length == 1 ? 'match' : 'matches'}', style: TextStyle(color: k.muted, fontSize: 11)),
+      list.isEmpty
+          ? _empty(k, 'Close matches are ranked here as words arrive.')
+          : ListView.separated(
+              itemCount: list.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 6),
+              itemBuilder: (_, i) {
+                final c = list[i];
+                return _Card(
+                  rank: i + 1,
+                  title: c.ref.label,
+                  percent: c.percent,
+                  tag: switch (c.tier) { MatchTier.direct => 'DR', MatchTier.quote => 'RA', MatchTier.semantic => 'SM' },
+                  tagTip: c.tier.label,
+                  meta: version,
+                  snippet: c.text,
+                  onTap: () => p.showPassage(c.ref),
+                  onLive: () => p.showPassage(c.ref, live: true),
+                );
+              },
+            ),
+    );
+  }
+
+  // ------------------------------------------------------------------ songs
+
+  Song? _song(int id) => p.songs.firstWhereOrNull((s) => s.id == id);
+
+  void _showSong(SongCandidate c, {bool live = false}) {
+    final s = _song(c.songId);
+    if (s == null) return;
+    p.showSong(s);
+    if (live) {
+      final slides = s.slides();
+      final i = slides.indexWhere((x) => x.group == c.section);
+      p.goLiveShowing(i < 0 ? 0 : i);
+    }
+  }
+
+  Widget _bestSong(Cockpit k) {
+    final list = l.songCandidates.toList();
+    final b = list.isEmpty ? null : list.first;
+    return _box(
+      k,
+      'Best Match',
+      _status(k, b != null),
+      b == null
+          ? _empty(k, 'Start listening to match what is being sung.')
+          : SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text(b.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontWeight: FontWeight.w800, fontSize: 18))),
+                  Text('${b.percent}%', style: TextStyle(color: k.text, fontWeight: FontWeight.w800, fontSize: 18)),
+                ]),
+                Text([if (b.artist.isNotEmpty) b.artist, b.section].join(' · '), style: TextStyle(color: k.muted, fontSize: 12)),
+                const SizedBox(height: 4),
+                Text(b.text, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 12, height: 1.35)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 14, runSpacing: 6, children: [
+                  _stat(k, 'Confidence', '${b.percent}%'),
+                  _stat(k, 'Section', b.section),
+                  _stat(k, 'Search time', '${l.searchMs.value} ms'),
+                ]),
+                const SizedBox(height: 8),
+                Row(children: [
+                  StudioChip(label: 'Show', icon: Icons.visibility_outlined, onTap: () => _showSong(b)),
+                  const SizedBox(width: 6),
+                  StudioChip(label: 'Live', icon: Icons.play_arrow_rounded, selected: true, onTap: () => _showSong(b, live: true)),
+                ]),
+              ]),
+            ),
+    );
+  }
+
+  Widget _songIndex(Cockpit k) {
+    final list = l.songCandidates.toList();
+    return _box(
+      k,
+      'Candidate Index',
+      Text('${list.length} ${list.length == 1 ? 'song' : 'songs'}', style: TextStyle(color: k.muted, fontSize: 11)),
+      list.isEmpty
+          ? _empty(k, p.songs.isEmpty ? 'Add songs to the library to match them.' : 'Songs from your library are ranked here as they are sung.')
+          : ListView.separated(
+              itemCount: list.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 6),
+              itemBuilder: (_, i) {
+                final c = list[i];
+                return _Card(
+                  rank: i + 1,
+                  title: c.title,
+                  percent: c.percent,
+                  tag: c.section,
+                  tagTip: 'Section',
+                  meta: c.artist,
+                  snippet: c.text.replaceAll('\n', ' / '),
+                  onTap: () => _showSong(c),
+                  onLive: () => _showSong(c, live: true),
+                );
+              },
+            ),
+    );
+  }
+}
+
+/// One ranked match: rank, title, %, tag, version or artist, and a snippet.
+class _Card extends StatelessWidget {
+  const _Card({
+    required this.rank,
+    required this.title,
+    required this.percent,
+    required this.tag,
+    required this.tagTip,
+    required this.meta,
+    required this.snippet,
+    required this.onTap,
+    required this.onLive,
+  });
+
+  final int rank;
+  final String title;
+  final int percent;
+  final String tag;
+  final String tagTip;
+  final String meta;
+  final String snippet;
+  final VoidCallback onTap;
+  final VoidCallback onLive;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    return Material(
+      color: k.panel,
+      borderRadius: BorderRadius.circular(6),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: onTap,
+        onDoubleTap: onLive,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: k.line)),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(width: 22, child: Text('$rank', style: TextStyle(color: k.muted, fontSize: 12, fontWeight: FontWeight.w700))),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontWeight: FontWeight.w700, fontSize: 13))),
+                  const SizedBox(width: 6),
+                  Tooltip(message: tagTip, child: CTag(tag, color: k.muted, outline: true)),
+                  if (meta.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Flexible(child: Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 11))),
+                  ],
+                ]),
+                const SizedBox(height: 2),
+                Text(snippet, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 11, height: 1.3)),
+              ]),
+            ),
+            Column(children: [
+              Text('$percent%', style: TextStyle(color: k.text, fontWeight: FontWeight.w800, fontSize: 13)),
+              IconButton(
+                tooltip: 'Live',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.play_arrow_rounded, size: 18, color: k.text),
+                onPressed: onLive,
+              ),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// A Greek or Hebrew word heard in the sermon, with its word study.
+class _WordCard extends StatelessWidget {
+  const _WordCard({required this.word});
+
+  final SpokenWord word;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final e = word.entry;
+    final p = Presenter.to;
+    final greek = e.id.startsWith('G');
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(8), border: Border.all(color: k.text.withValues(alpha: 0.5))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          CTag(greek ? 'GREEK' : 'HEBREW', color: k.text),
+          const SizedBox(width: 8),
+          Text(e.id, style: TextStyle(color: k.muted, fontSize: 11, fontWeight: FontWeight.w700)),
+          const Spacer(),
+          Text('heard “${word.heard}” · ${(word.score * 100).round()}%', style: TextStyle(color: k.muted, fontSize: 11)),
+          IconButton(
+            tooltip: 'Dismiss',
+            visualDensity: VisualDensity.compact,
+            icon: Icon(Icons.close_rounded, size: 16, color: k.muted),
+            onPressed: () => VerseListener.to.spoken.remove(word),
+          ),
+        ]),
+        Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+          Text(e.lemma, style: TextStyle(color: k.text, fontSize: 22, fontWeight: FontWeight.w600)),
+          const SizedBox(width: 10),
+          Flexible(child: Text(e.translit, style: TextStyle(color: k.text, fontSize: 14, fontStyle: FontStyle.italic))),
+        ]),
+        Text(e.gloss, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontSize: 12, fontWeight: FontWeight.w600)),
+        if (e.definition.isNotEmpty)
+          Text(e.definition, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 11, height: 1.3)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          StudioChip(label: 'Show', icon: Icons.visibility_outlined, onTap: () => p.showWordStudy(e)),
+          StudioChip(label: 'Live', icon: Icons.play_arrow_rounded, selected: true, onTap: () => p.showWordStudy(e, live: true)),
+          StudioChip(label: 'Clear From Display', icon: Icons.layers_clear_outlined, onTap: p.clearWordStudy),
+        ]),
+      ]),
+    );
+  }
+}
+
+/// Two or three choices side by side.
+class _Segment extends StatelessWidget {
+  const _Segment({required this.items, required this.value, required this.onChanged});
+
+  final Map<String, String> items;
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    return Container(
+      height: 28,
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.line)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        for (final e in items.entries)
+          GestureDetector(
+            onTap: () => onChanged(e.key),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: e.key == value ? k.text : Colors.transparent, borderRadius: BorderRadius.circular(4)),
+              child: Text(e.value, style: TextStyle(color: e.key == value ? k.bg : k.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+            ),
+          ),
+      ]),
+    );
+  }
+}

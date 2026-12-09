@@ -61,6 +61,17 @@ Future<void> main(List<String> args) async {
         p.showPassage(v.ref);
       }
     };
+    // Songs mode: what is being sung is matched against the library.
+    listener.songs = () => [
+          for (final s in Presenter.to.songs)
+            if (s.id != null) (s.id!, s.title, s.author, [for (final x in s.sections) (x.label, x.text)]),
+        ];
+    // A Greek or Hebrew word heard: its word study goes on the screens when auto-live is on.
+    listener.onSpokenWord = (w) {
+      final p = Presenter.to;
+      final singing = p.liveItem.value?.kind == ScheduleKind.song;
+      if (listener.autoLive.value && !singing) p.showWordStudy(w.entry, live: true);
+    };
     await Get.putAsync(() => Recorder().start(), permanent: true); // recording the live output
 
     // SOLEDAYO Connect: songs and announcements from phones, team chat, phones following the service, AI help.

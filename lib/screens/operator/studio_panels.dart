@@ -8,9 +8,7 @@ import '../../controllers/presenter.dart';
 import '../../core/cockpit.dart';
 import '../../services/output_service.dart';
 import '../../services/verse_listener.dart';
-import '../../widgets/cockpit_widgets.dart';
 import '../../widgets/screen_message.dart';
-import 'library_panel.dart';
 import 'live_panels.dart';
 
 /// Small studio buttons used in the new panels: an icon and a short label, quiet until hovered.
@@ -191,94 +189,6 @@ class _Dot extends StatelessWidget {
 }
 
 // ==================================================================== live detection
-
-/// Verses found while the preacher speaks: the best match in front, the other close matches beside it.
-class DetectPanel extends StatelessWidget {
-  const DetectPanel({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final k = Cockpit.of(context);
-    final l = VerseListener.to;
-    final p = Presenter.to;
-    Widget box(String title, Widget trailing, Widget child) => Container(
-          decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(8), border: Border.all(color: k.line)),
-          padding: const EdgeInsets.all(10),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              Expanded(child: Text(title, style: TextStyle(color: k.text, fontWeight: FontWeight.w700, fontSize: 13))),
-              trailing,
-            ]),
-            const SizedBox(height: 8),
-            Expanded(child: child),
-          ]),
-        );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const ListenBar(),
-        const SizedBox(height: 8),
-        Expanded(
-          child: Obx(() {
-            final list = l.suggestions.toList();
-            final best = list.isEmpty ? null : list.first;
-            final rest = list.length > 1 ? list.sublist(1) : const <dynamic>[];
-            return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Expanded(
-                child: box(
-                  'Best match',
-                  CTag(l.listening.value ? 'TRACKING' : 'IDLE', color: l.listening.value ? k.text : k.muted, outline: !l.listening.value),
-                  best == null
-                      ? Center(child: Text('Top detected verse will appear here.', textAlign: TextAlign.center, style: TextStyle(color: k.muted, fontSize: 12)))
-                      : InkWell(
-                          onTap: () => p.showPassage(best.ref),
-                          onDoubleTap: () => p.showPassage(best.ref, live: true),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(best.ref.label, style: TextStyle(color: k.text, fontWeight: FontWeight.w800, fontSize: 16)),
-                            const SizedBox(height: 4),
-                            Text(best.how == 'quote' ? 'Read aloud' : 'Spoken reference', style: TextStyle(color: k.muted, fontSize: 11)),
-                            const SizedBox(height: 6),
-                            Expanded(child: Text('“${best.heard}”', overflow: TextOverflow.fade, style: TextStyle(color: k.muted, fontSize: 12, fontStyle: FontStyle.italic))),
-                            Row(children: [
-                              StudioChip(label: 'Show', icon: Icons.visibility_outlined, onTap: () => p.showPassage(best.ref)),
-                              const SizedBox(width: 6),
-                              StudioChip(label: 'Live', icon: Icons.play_arrow_rounded, selected: true, onTap: () => p.showPassage(best.ref, live: true)),
-                            ]),
-                          ]),
-                        ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: box(
-                  'Candidate index',
-                  Text('${rest.length} matches', style: TextStyle(color: k.muted, fontSize: 11)),
-                  rest.isEmpty
-                      ? Center(child: Text('Close matches will be indexed here as words arrive.', textAlign: TextAlign.center, style: TextStyle(color: k.muted, fontSize: 12)))
-                      : ListView(children: [
-                          for (final v in list.skip(1))
-                            ListTile(
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(v.ref.label, style: TextStyle(color: k.text, fontWeight: FontWeight.w600)),
-                              subtitle: Text(v.heard, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 11)),
-                              onTap: () => p.showPassage(v.ref),
-                              trailing: IconButton(
-                                tooltip: 'Live',
-                                icon: Icon(Icons.play_arrow_rounded, color: k.text, size: 18),
-                                onPressed: () => p.showPassage(v.ref, live: true),
-                              ),
-                            ),
-                        ]),
-                ),
-              ),
-            ]);
-          }),
-        ),
-      ]),
-    );
-  }
-}
 
 // ==================================================================== announce
 

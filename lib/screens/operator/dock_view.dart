@@ -5,6 +5,7 @@ import '../../controllers/dock.dart';
 import '../../core/cockpit.dart';
 import '../../widgets/cockpit_widgets.dart';
 import 'library_panel.dart';
+import 'detect_panel.dart';
 import 'live_panels.dart';
 import 'schedule_panel.dart';
 import 'studio_panels.dart';

@@ -299,4 +299,115 @@ class Strongs {
     'greek', 'greeks', 'hebrew', 'hebrews', 'original', 'meaning', 'language', 'translated', 'translation',
     'because', 'people', 'little', 'thank', 'thanks', 'sunday', 'monday', 'service', 'listen', 'bible', 'scripture', 'chapter', 'verse',
   };
+
+  // ------------------------------------------------------------------ English → Greek and Hebrew
+
+  Map<String, Map<String, int>>? _reverse; // English word (stemmed) → Strong's number → times
+
+  static const _skip = {
+    'the', 'and', 'of', 'to', 'a', 'an', 'in', 'that', 'is', 'it', 'for', 'be', 'was', 'with', 'his', 'he', 'they', 'i', 'at', 'by',
+    'this', 'not', 'but', 'from', 'or', 'on', 'which', 'you', 'were', 'her', 'she', 'their', 'him', 'them', 'me', 'my', 'thy', 'thee',
+    'thou', 'ye', 'unto', 'shall', 'will', 'all', 'are', 'had', 'have', 'hath', 'as', 'so', 'upon', 'there', 'when', 'who', 'what',
+  };
+
+  /// "love", "loved", "loveth", "loving" → "lov".
+  static String englishKey(String w) {
+    w = w.toLowerCase().replaceAll(RegExp(r"[^a-z]"), '');
+    for (final end in const ['eth', 'est', 'ing', 'ed', 'es', 's']) {
+      if (w.length > end.length + 2 && w.endsWith(end)) {
+        w = w.substring(0, w.length - end.length);
+        break;
+      }
+    }
+    if (w.length > 3 && w.endsWith('e')) w = w.substring(0, w.length - 1);
+    return w;
+  }
+
+  Map<String, Map<String, int>> _buildEnglish() {
+    final out = <String, Map<String, int>>{};
+    for (final book in _books) {
+      for (final ch in book) {
+        for (final v in ch) {
+          for (final t in parseTagged(v)) {
+            if (t.numbers.isEmpty) continue;
+            for (final raw in t.text.split(RegExp(r'\s+'))) {
+              final low = raw.toLowerCase().replaceAll(RegExp(r"[^a-z]"), '');
+              if (low.length < 2 || _skip.contains(low)) continue;
+              final m = out[englishKey(low)] ??= <String, int>{};
+              for (final n in t.numbers) {
+                m[n] = (m[n] ?? 0) + 1;
+              }
+            }
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  /// The Greek and Hebrew words the KJV translates as [word] ("love" → G26 agapē, G25 agapaō,
+  /// G5368 phileō, H157 ʼâhab…), most used first. [language]: 'G' (Greek), 'H' (Hebrew) or null.
+  /// Also takes a Strong's number ("G26").
+  List<StrongsEntry> forEnglish(String word, {String? language, int limit = 12}) {
+    final w = word.trim();
+    final direct = RegExp(r'^([GHgh])0*(\d{1,5})$').firstMatch(w);
+    if (direct != null) {
+      final e = entry('${direct.group(1)!.toUpperCase()}${direct.group(2)}');
+      return e == null ? const [] : [e];
+    }
+    if (w.length < 2) return const [];
+    final index = _reverse ??= _buildEnglish();
+    final key = englishKey(w);
+    final scores = <String, double>{};
+    for (final e in (index[key] ?? const <String, int>{}).entries) {
+      if (language != null && !e.key.startsWith(language)) continue;
+      // How often this word is the translation, weighed by how much of the number's use it is:
+      // "the world" is tagged with both "the" (G3588) and "world" (G2889); only G2889 is mostly "world".
+      final total = _freq[e.key] ?? e.value;
+      final share = e.value / total;
+      if (e.value < 2 && share < 0.5) continue;
+      scores[e.key] = e.value * share;
+    }
+    // Words the KJV does not use but the dictionary gives as a meaning.
+    if (scores.length < 3) {
+      final re = RegExp('\\b${RegExp.escape(w.toLowerCase())}', caseSensitive: false);
+      for (final e in _dict.entries) {
+        if (language != null && !e.key.startsWith(language)) continue;
+        if (scores.containsKey(e.key)) continue;
+        final kjv = e.value.length > 4 ? e.value[4] : '';
+        if (re.hasMatch(kjv)) scores[e.key] = 0.5;
+      }
+    }
+    final ids = scores.keys.toList()..sort((a, b) => scores[b]!.compareTo(scores[a]!));
+    return [for (final id in ids.take(limit)) ?entry(id)];
+  }
+
+  /// "the Greek word for love", "Hebrew for peace" → the top entry in that language.
+  List<SpokenWord> wordForPhrases(String text) {
+    final out = <SpokenWord>[];
+    // "the Greek word for love", "what's the Hebrew for peace", "in Hebrew, peace is…",
+    // "the original word for love", "love in the Greek".
+    const filler = r'(?:the\s+|a\s+)?(?:(?:english\s+)?word\s+)?';
+    final patterns = [
+      RegExp('\\b(greek|hebrew|original)\\s+(?:word|term|meaning|translation)?\\s*(?:for|of|behind)\\s+$filler"?([a-z]+)', caseSensitive: false),
+      RegExp('\\b(?:in|from)\\s+(?:the\\s+)?(greek|hebrew)\\s*,?\\s+(?:the\\s+word\\s+)?"?([a-z]+)"?\\s+(?:is|means|was)\\b', caseSensitive: false),
+      RegExp('\\b(?:the\\s+word\\s+)?"?([a-z]+)"?\\s+in\\s+(?:the\\s+)?(greek|hebrew)\\b', caseSensitive: false),
+    ];
+    final found = <(String, String, String)>[]; // (language word, English word, heard)
+    for (var i = 0; i < patterns.length; i++) {
+      for (final m in patterns[i].allMatches(text)) {
+        final lang = i == 2 ? m.group(2)! : m.group(1)!;
+        final word = i == 2 ? m.group(1)! : m.group(2)!;
+        found.add((lang.toLowerCase(), word.toLowerCase(), m.group(0)!));
+      }
+    }
+    for (final (langWord, word, heard) in found) {
+      if (_skip.contains(word) || const {'word', 'greek', 'hebrew', 'here', 'it', 'this', 'that'}.contains(word)) continue;
+      // "original" means the Testament decides: try Greek first, then Hebrew.
+      final lang = langWord == 'greek' ? 'G' : (langWord == 'hebrew' ? 'H' : null);
+      final hits = forEnglish(word, language: lang, limit: 1);
+      if (hits.isNotEmpty && !out.any((o) => o.entry.id == hits.first.id)) out.add(SpokenWord(hits.first, heard: heard, score: 0.9));
+    }
+    return out;
+  }
 }
