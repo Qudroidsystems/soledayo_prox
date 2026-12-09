@@ -171,6 +171,7 @@ class SlideGrid extends StatelessWidget {
                           child: _SlideThumb(
                             index: i,
                             slide: slides[i],
+                            label: item?.kind == ScheduleKind.song ? Song.partLabel(slides, i) : slides[i].group,
                             state: LiveStateFor.slide(slides[i], theme, item?.kind ?? ScheduleKind.song),
                             live: isLiveItem && p.liveSlide.value == i,
                             next: isLiveItem && p.liveSlide.value + 1 == i,
@@ -240,8 +241,9 @@ class _ThemePicker extends StatelessWidget {
 }
 
 class _SlideThumb extends StatefulWidget {
-  const _SlideThumb({required this.index, required this.slide, required this.state, required this.live, required this.next, required this.onTap});
+  const _SlideThumb({required this.index, required this.slide, required this.state, required this.live, required this.next, required this.onTap, this.label});
 
+  final String? label;
   final int index;
   final SlideData slide;
   final LiveState state;
@@ -298,7 +300,7 @@ class _SlideThumbState extends State<_SlideThumb> {
                   child: Row(children: [
                     if (w.slide.isVideo) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.movie_outlined, size: 14, color: Color(0xFF0A0E13))),
                     Expanded(
-                      child: Text(w.slide.group,
+                      child: Text(w.label ?? w.slide.group,
                           maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF0A0E13), fontSize: 12, fontWeight: FontWeight.w700)),
                     ),
                     if (w.live) const Text('LIVE  ', style: TextStyle(color: Color(0xFF0A0E13), fontSize: 11, fontWeight: FontWeight.w800)),

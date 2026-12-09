@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 
 import '../../controllers/presenter.dart';
 import '../../core/cockpit.dart';
@@ -31,11 +32,20 @@ class _SongEditorState extends State<SongEditor> {
   late final _copyright = TextEditingController(text: widget.song?.copyright ?? '');
   late final _lyrics = TextEditingController(text: widget.song?.lyricsText ?? '[Verse 1]\n\n\n[Chorus]\n');
   late final _arrangement = TextEditingController(text: widget.song?.arrangementCodes ?? '');
+
+  /// The second language, in the same [Verse 1] layout; matched to the primary parts by heading.
+  late final _translation = TextEditingController(
+    text: (widget.song?.sections ?? const <SongSection>[])
+        .where((x) => x.translation.trim().isNotEmpty)
+        .map((x) => '[${x.label}]\n${x.translation.trim()}')
+        .join('\n\n'),
+  );
+  String _lyricsTab = 'primary';
   bool _saving = false;
 
   @override
   void dispose() {
-    for (final c in [_title, _author, _year, _copyright, _lyrics, _arrangement]) {
+    for (final c in [_title, _author, _year, _copyright, _lyrics, _arrangement, _translation]) {
       c.dispose();
     }
     super.dispose();
@@ -48,9 +58,23 @@ class _SongEditorState extends State<SongEditor> {
       author: _author.text.trim(),
       year: _year.text.trim(),
       copyright: _copyright.text.trim(),
-      sections: Song.parseLyrics(_lyrics.text),
+      sections: _withTranslation(Song.parseLyrics(_lyrics.text), Song.parseLyrics(_translation.text)),
     );
     return base.copyWith(arrangement: base.parseArrangement(_arrangement.text));
+  }
+
+  /// Puts each translated part with the primary part of the same heading (or, without
+  /// headings, in the same position).
+  static List<SongSection> _withTranslation(List<SongSection> primary, List<SongSection> tr) {
+    if (tr.isEmpty) return primary;
+    return [
+      for (var i = 0; i < primary.length; i++)
+        SongSection(
+          label: primary[i].label,
+          text: primary[i].text,
+          translation: (tr.firstWhereOrNull((t) => t.label.toLowerCase() == primary[i].label.toLowerCase()) ?? (i < tr.length ? tr[i] : null))?.text ?? '',
+        ),
+    ];
   }
 
   Future<void> _save() async {
@@ -125,6 +149,33 @@ class _SongEditorState extends State<SongEditor> {
                       ),
                     ]),
                     const SizedBox(height: 10),
+                    Row(children: [
+                      for (final e in const {'primary': 'Primary', 'translation': 'Translation'}.entries)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            label: Text(e.value),
+                            selected: _lyricsTab == e.key,
+                            onSelected: (_) => setState(() => _lyricsTab = e.key),
+                          ),
+                        ),
+                      const Spacer(),
+                      if (_lyricsTab == 'translation')
+                        Text('Same headings as the primary lyrics, line for line', style: TextStyle(color: k.muted, fontSize: 11)),
+                    ]),
+                    const SizedBox(height: 8),
+                    if (_lyricsTab == 'translation')
+                      Expanded(
+                        child: TextField(
+                          controller: _translation,
+                          expands: true,
+                          maxLines: null,
+                          textAlignVertical: TextAlignVertical.top,
+                          style: AppFonts.readout(k.text, size: 14, weight: FontWeight.w400).copyWith(height: 1.5),
+                          decoration: deco('Translation', hint: '[Verse 1]\nGrâce infinie…\n\n[Chorus]\n…').copyWith(alignLabelWithHint: true),
+                        ),
+                      )
+                    else
                     Expanded(
                       child: TextField(
                         controller: _lyrics,

@@ -7,6 +7,7 @@ import 'package:get/get.dart';
 
 import '../../controllers/presenter.dart';
 import '../../core/cockpit.dart';
+import '../../data/models.dart';
 import '../../services/output_service.dart';
 import '../../services/file_chooser.dart';
 import '../../services/transcript_export.dart';
@@ -224,6 +225,16 @@ class _Meter extends StatelessWidget {
 
 // ==================================================================== live detection
 
+/// "Amazing Grace - Verse 2 (1/3)", or the item's title.
+String _liveText(Presenter p) {
+  final item = p.liveItem.value;
+  if (item == null) return '—';
+  final i = p.liveSlide.value;
+  final slides = p.liveSlides;
+  if (item.kind == ScheduleKind.song && i >= 0 && i < slides.length) return '${item.title} - ${Song.partLabel(slides, i)}';
+  return item.title;
+}
+
 // ==================================================================== announce
 
 /// Messages for the congregation: a scrolling ticker, a banner or an alert, on the main screen,
@@ -401,7 +412,7 @@ class StudioStatusBar extends StatelessWidget {
             ? 'Black'
             : p.logo.value
                 ? 'Logo'
-                : (p.liveItem.value?.title ?? '—');
+                : _liveText(p);
         return Row(children: [
           item(main ? 'Audience output on' : 'Audience output off', on: main),
           item(stage ? 'Stage display on' : 'Stage display off', on: stage),

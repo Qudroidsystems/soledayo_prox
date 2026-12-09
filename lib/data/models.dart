@@ -2,10 +2,15 @@ import 'dart:convert';
 
 /// One part of a song: "Verse 1", "Chorus", "Bridge"…
 class SongSection {
-  const SongSection({required this.label, required this.text});
+  const SongSection({required this.label, required this.text, this.translation = ''});
 
   final String label;
   final String text;
+
+  /// The same section in a second language, line for line (shown instead of or under [text]).
+  final String translation;
+
+  List<String> get translationLines => translation.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
 
   List<String> get lines => text.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
 
@@ -23,8 +28,9 @@ class SongSection {
     return l.isEmpty ? '?' : l[0].toUpperCase() + digits;
   }
 
-  Map<String, dynamic> toJson() => {'label': label, 'text': text};
-  factory SongSection.fromJson(Map<String, dynamic> j) => SongSection(label: j['label'] as String? ?? '', text: j['text'] as String? ?? '');
+  Map<String, dynamic> toJson() => {'label': label, 'text': text, if (translation.trim().isNotEmpty) 't': translation};
+  factory SongSection.fromJson(Map<String, dynamic> j) =>
+      SongSection(label: j['label'] as String? ?? '', text: j['text'] as String? ?? '', translation: j['t'] as String? ?? '');
 }
 
 /// A song in the library.
@@ -153,20 +159,44 @@ class Song {
   }
 
   /// The slides for this song. A section longer than [maxLines] is split into even slides.
-  List<SlideData> slides({int maxLines = 4}) {
+  /// [language]: 'primary', 'translation' (the second language where a section has one) or
+  /// 'both' (the translation under each line block).
+  List<SlideData> slides({int maxLines = 4, String language = 'primary'}) {
     final list = <SlideData>[];
     final footer = [title, author, copyright].where((s) => s.trim().isNotEmpty).join(' · ');
+    maxLines = maxLines.clamp(1, 40);
     for (final s in ordered) {
-      final lines = s.lines;
+      final tr = s.translationLines;
+      final useTr = language == 'translation' && tr.isNotEmpty;
+      final lines = useTr ? tr : s.lines;
       if (lines.isEmpty) continue;
       final parts = (lines.length / maxLines).ceil();
       final per = (lines.length / parts).ceil();
       for (var i = 0; i < lines.length; i += per) {
         final end = (i + per).clamp(0, lines.length);
-        list.add(SlideData(group: s.label, text: lines.sublist(i, end).join('\n'), footer: footer));
+        var text = lines.sublist(i, end).join('\n');
+        if (language == 'both' && tr.isNotEmpty && i < tr.length) {
+          text = '$text\n${tr.sublist(i, end.clamp(0, tr.length)).join('\n')}';
+        }
+        list.add(SlideData(group: s.label, text: text, footer: footer));
       }
     }
     return list;
+  }
+
+  /// "Verse 1 (2/3)" when a section runs over several slides, else "Verse 1".
+  static String partLabel(List<SlideData> slides, int i) {
+    if (i < 0 || i >= slides.length) return '';
+    final g = slides[i].group;
+    var start = i, end = i;
+    while (start > 0 && slides[start - 1].group == g) {
+      start--;
+    }
+    while (end < slides.length - 1 && slides[end + 1].group == g) {
+      end++;
+    }
+    final n = end - start + 1;
+    return n <= 1 ? g : '$g (${i - start + 1}/$n)';
   }
 
   Map<String, Object?> toRow() => {

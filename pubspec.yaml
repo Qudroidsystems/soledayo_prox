@@ -41,6 +41,7 @@ dependencies:
   camera_macos: ^0.1.1 # live cameras and capture cards (LED camera zones, camera backgrounds)
   record: ^6.2.1
   pdf: ^3.11.0
+  desktop_drop: ^0.8.4
 
 dev_dependencies:
   flutter_test:

@@ -365,19 +365,23 @@ class _ColorStop extends StatelessWidget {
 // ==================================================================== text animation
 
 /// The fx button: how verses arrive on the screen, and how fast.
-void showTextAnimation(BuildContext anchor) {
-  showPopover(anchor, width: 280, content: (_) => const _AnimationEditor());
+/// With [songs], the same for song lyrics.
+void showTextAnimation(BuildContext anchor, {bool songs = false}) {
+  showPopover(anchor, width: 280, content: (_) => _AnimationEditor(songs: songs));
 }
 
 class _AnimationEditor extends StatelessWidget {
-  const _AnimationEditor();
+  const _AnimationEditor({this.songs = false});
+
+  final bool songs;
 
   @override
   Widget build(BuildContext context) {
     final k = Cockpit.of(context);
     final st = BibleStyle.to;
     return Obx(() {
-      final a = st.animation.value;
+      final a = songs ? st.songAnimation.value : st.animation.value;
+      void set(TextAnimation v) => songs ? st.setSongAnimation(v) : st.setAnimation(v);
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         _head(k, 'Text animation'),
         for (final e in TextAnimation.kinds.entries)
@@ -385,12 +389,12 @@ class _AnimationEditor extends StatelessWidget {
             dense: true,
             contentPadding: EdgeInsets.zero,
             leading: Icon(a.kind == e.key ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, size: 18, color: a.kind == e.key ? k.text : k.muted),
-            onTap: () => st.setAnimation(TextAnimation(kind: e.key, speed: a.speed)),
+            onTap: () => set(TextAnimation(kind: e.key, speed: a.speed)),
             title: Text(e.value, style: TextStyle(color: k.text, fontSize: 12.5)),
           ),
         if (a.on) ...[
           _label(k, a.kind == 'lines' ? 'Speed (lines a second)' : 'Speed (words a second)', value: a.speed.toStringAsFixed(1)),
-          Slider(value: a.speed, min: 0.5, max: 12, divisions: 23, onChanged: (v) => st.setAnimation(TextAnimation(kind: a.kind, speed: v))),
+          Slider(value: a.speed, min: 0.5, max: 12, divisions: 23, onChanged: (v) => set(TextAnimation(kind: a.kind, speed: v))),
         ],
         const SizedBox(height: 6),
         Text('Applies to scripture on the screens. The next verse you show uses it.', style: TextStyle(color: k.muted, fontSize: 11)),

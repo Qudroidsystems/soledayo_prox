@@ -195,7 +195,7 @@ class Presenter extends GetxService {
   LibraryDb? _db;
 
   Future<Presenter> start() async {
-    BibleStyle.to.onChanged = _changed; // FS / LT, background and text animation reach the screens at once
+    BibleStyle.to.onChanged = _styleChanged; // FS / LT, background and text animation reach the screens at once
     pin.value = Store.pin;
     transition.value = Store.transition;
     videoVolume.value = Store.videoVolume;
@@ -307,6 +307,34 @@ class Presenter extends GetxService {
   /// Reads song files (SongSelect .txt / .usr, OpenLyrics .xml, plain text) into the library.
   /// Songs already in the library (same title and author) are skipped.
   /// Returns (added, already there, could not read).
+  /// Songs read from another program (EasyWorship): added unless the library already has them.
+  /// Returns (added, already there).
+  Future<(int, int)> addSongs(List<Song> list) async {
+    if (!_may('songs.edit', 'adding songs')) return (0, list.length);
+    final db = _db;
+    if (db == null) return (0, list.length);
+    String key(Song s) => '${s.title.trim().toLowerCase()}|${s.author.trim().toLowerCase()}';
+    final have = songs.map(key).toSet();
+    var added = 0, skipped = 0;
+    for (final song in list) {
+      if (!have.add(key(song))) {
+        skipped++;
+        continue;
+      }
+      await db.saveSong(song);
+      added++;
+    }
+    songs.assignAll(await db.songs());
+    _changed();
+    return (added, skipped);
+  }
+
+  Future<void> deleteSongs(List<Song> list) async {
+    for (final s in list) {
+      await deleteSong(s);
+    }
+  }
+
   Future<(int, int, int)> importSongs(List<String> paths) async {
     if (!_may('songs.edit', 'adding songs')) return (0, 0, paths.length);
     final db = _db;
@@ -527,11 +555,28 @@ class Presenter extends GetxService {
   SlideTheme themeFor(ScheduleItem? item) {
     final t = item?.themeId != null ? themeById(item!.themeId) : themeById(item?.kind == ScheduleKind.scripture ? scriptureThemeId.value : songThemeId.value);
     // Scripture follows the Bible toolbar: full screen or lower third, background, text animation.
-    return item?.kind == ScheduleKind.scripture ? BibleStyle.to.apply(t) : t;
+    if (item?.kind == ScheduleKind.scripture) return BibleStyle.to.apply(t);
+    // Songs: the lyrics animation (word by word…).
+    if (item?.kind == ScheduleKind.song) return BibleStyle.to.applySong(t);
+    return t;
   }
 
   /// Sends the live state to the screens again (after a Bible toolbar setting changed).
   void refreshScreens() => _changed();
+
+  /// A Bible or song setting changed: a live song is laid out again (lines per slide, language),
+  /// staying on the same part of the song.
+  void _styleChanged() {
+    final live = liveItem.value;
+    if (live != null && live.kind == ScheduleKind.song) {
+      final was = liveSlide.value >= 0 && liveSlide.value < liveSlides.length ? liveSlides[liveSlide.value].group : null;
+      final fresh = slidesOf(live);
+      liveSlides.assignAll(fresh);
+      final i = was == null ? -1 : fresh.indexWhere((x) => x.group == was);
+      liveSlide.value = fresh.isEmpty ? -1 : (i >= 0 ? i : liveSlide.value.clamp(0, fresh.length - 1));
+    }
+    _changed();
+  }
 
   /// Gives the item in the slide grid its own theme (null = back to the default).
   void setShowingTheme(int? themeId) {
@@ -597,7 +642,7 @@ class Presenter extends GetxService {
     if (item == null) return const [];
     if (item.kind == ScheduleKind.song) {
       final s = songById(item.songId);
-      if (s != null) return s.slides();
+      if (s != null) return s.slides(maxLines: BibleStyle.to.songMaxLines, language: BibleStyle.to.songLanguage.value);
     }
     return item.slides;
   }

@@ -1,3 +1,4 @@
+import 'easyworship_import.dart';
 import 'models.dart';
 
 /// Reads song files from other programs into the library:
@@ -10,14 +11,16 @@ import 'models.dart';
 class SongImport {
   SongImport._();
 
-  static const extensions = ['txt', 'usr', 'xml'];
+  static const extensions = ['txt', 'usr', 'xml', 'pro', 'cho', 'chordpro', 'crd'];
 
   /// The song in [content] (from a file called [fileName]), or null if it holds no lyrics.
   static Song? parse(String fileName, String content) {
     final text = content.replaceAll('\r\n', '\n').replaceAll('\r', '\n').replaceFirst('﻿', '');
     final lower = fileName.toLowerCase();
     Song? song;
-    if (lower.endsWith('.usr') || (text.contains('[File]') && text.contains('Words='))) {
+    if (lower.endsWith('.pro') || lower.endsWith('.cho') || lower.endsWith('.chordpro') || lower.endsWith('.crd') || RegExp(r'^\s*\{\s*(title|t)\s*:', multiLine: true).hasMatch(text)) {
+      song = ChordProImport.parse(_stem(fileName), text);
+    } else if (lower.endsWith('.usr') || (text.contains('[File]') && text.contains('Words='))) {
       song = _usr(text);
     } else if (lower.endsWith('.xml') || text.trimLeft().startsWith('<?xml') || text.contains('<song')) {
       song = _openLyrics(text);

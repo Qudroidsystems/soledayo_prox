@@ -149,6 +149,15 @@ class BibleStyle extends GetxController {
   final Rx<TextAnimation> animation = const TextAnimation().obs;
   final RxBool strongs = false.obs; // show Strong's numbers in the verse list
 
+  /// Songs: how lyrics appear (word by word…), lines per slide ('auto', '1', '2', '4', '6') and
+  /// which language ('primary', 'translation' or 'both').
+  final Rx<TextAnimation> songAnimation = const TextAnimation().obs;
+  final RxString songLines = 'auto'.obs;
+  final RxString songLanguage = 'primary'.obs;
+
+  /// Lines per slide as a number (Auto: four, split evenly).
+  int get songMaxLines => int.tryParse(songLines.value) ?? 4;
+
   /// Called after every change so the screens update (set by the Presenter).
   VoidCallback? onChanged;
 
@@ -165,6 +174,9 @@ class BibleStyle extends GetxController {
         ltBackground.value = BibleBackground.fromJson((j['lt'] as Map?)?.cast<String, dynamic>());
         animation.value = TextAnimation.fromJson((j['anim'] as Map?)?.cast<String, dynamic>());
         strongs.value = j['strongs'] == true;
+        songAnimation.value = TextAnimation.fromJson((j['songAnim'] as Map?)?.cast<String, dynamic>());
+        songLines.value = const ['auto', '1', '2', '4', '6'].contains(j['songLines']) ? j['songLines'] as String : 'auto';
+        songLanguage.value = const ['primary', 'translation', 'both'].contains(j['songLang']) ? j['songLang'] as String : 'primary';
       }
     } catch (_) {}
   }
@@ -177,6 +189,9 @@ class BibleStyle extends GetxController {
       'lt': ltBackground.value.toJson(),
       'anim': animation.value.toJson(),
       'strongs': strongs.value,
+      'songAnim': songAnimation.value.toJson(),
+      'songLines': songLines.value,
+      'songLang': songLanguage.value,
     }));
     onChanged?.call();
   }
@@ -209,6 +224,25 @@ class BibleStyle extends GetxController {
     animation.value = a;
     _save();
   }
+
+  void setSongAnimation(TextAnimation a) {
+    songAnimation.value = a;
+    _save();
+  }
+
+  void setSongLines(String v) {
+    songLines.value = v;
+    _save();
+  }
+
+  void setSongLanguage(String v) {
+    songLanguage.value = v;
+    _save();
+  }
+
+  /// The song theme with the song text animation laid over it.
+  SlideTheme applySong(SlideTheme t) =>
+      songAnimation.value.on ? t.copyWith(extra: {...t.extra, 'anim': songAnimation.value.toJson()}) : t;
 
   void toggleStrongs() {
     strongs.value = !strongs.value;

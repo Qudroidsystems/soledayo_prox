@@ -1,13 +1,16 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:get/get.dart';
 
+import '../../controllers/bible_style.dart';
 import '../../controllers/presenter.dart';
 import '../../data/song_import.dart';
 import '../../core/cockpit.dart';
 import '../../core/fonts.dart';
 import '../../data/models.dart';
+import '../../services/easyworship_reader.dart';
 import '../../services/file_chooser.dart';
 import '../../services/media_store.dart';
 import '../../services/presentation_import.dart';
@@ -18,6 +21,7 @@ import 'ai_dialog.dart';
 import '../../widgets/cockpit_widgets.dart';
 import '../../widgets/motion.dart';
 import 'bible_panel.dart';
+import 'bible_popovers.dart';
 import 'video_trim_dialog.dart';
 import 'song_editor.dart';
 
@@ -52,7 +56,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
     return CPanel(
       title: widget.only ?? 'Library',
       trailing: switch (_tab) {
-        'Songs' => CButton('New song', icon: Icons.add_rounded, height: 30, onPressed: () => SongEditor.open(context)),
+        'Songs' => null,
         'Media' => CButton('Add', icon: Icons.add_photo_alternate_outlined, height: 30, tooltip: 'Add pictures and videos', onPressed: _addMedia),
         'Slides' => CButton('Import', icon: Icons.upload_file_rounded, height: 30, tooltip: 'PowerPoint, Keynote or PDF', onPressed: _importPresentation),
         _ => null,
@@ -92,84 +96,274 @@ class _LibraryPanelState extends State<LibraryPanel> {
 
   // ------------------------------------------------------------------ songs
 
-  Widget _songs(Cockpit k) => Column(key: const ValueKey('songs'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        TextField(
-          controller: _songQuery,
-          style: TextStyle(color: k.text),
-          onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(
-            isDense: true,
-            prefixIcon: const Icon(Icons.search_rounded, size: 20),
-            hintText: 'Search titles, authors, lyrics',
-            suffixIcon: _songQuery.text.isEmpty
-                ? null
-                : IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 18),
-                    onPressed: () => setState(_songQuery.clear),
-                  ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: Obx(() {
-            p.version.value; // rebuild when the library changes
-            final list = p.searchSongs(_songQuery.text);
-            final showingSong = p.showing.value?.songId;
-            if (list.isEmpty) {
-              return Center(child: Text(p.songs.isEmpty ? 'No songs yet — add one with “New song”.' : 'No song matches.', style: TextStyle(color: k.muted)));
-            }
-            return ListView.separated(
-              itemCount: list.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 4),
-              itemBuilder: (_, i) {
-                final s = list[i];
-                final selected = s.id == showingSong;
-                return _Row(
-                  selected: selected,
-                  onTap: () => p.showSong(s),
-                  onDoubleTap: () => p.addToSchedule(ScheduleItem.song(s)),
-                  leading: Icon(Icons.music_note_rounded, size: 18, color: selected ? k.cyan : k.muted),
-                  title: s.title,
-                  subtitle: s.credit,
-                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                    IconButton(
-                      tooltip: 'Add to schedule',
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(Icons.playlist_add_rounded, color: k.green, size: 20),
-                      onPressed: () {
-                        p.addToSchedule(ScheduleItem.song(s));
-                        _toast('Added “${s.title}” to the schedule');
-                      },
-                    ),
-                    PopupMenuButton<String>(
-                      tooltip: 'More',
-                      color: k.panel,
-                      icon: Icon(Icons.more_horiz_rounded, color: k.muted, size: 20),
-                      onSelected: (v) async {
-                        if (v == 'edit') SongEditor.open(context, song: s);
-                        if (v == 'delete' && await _confirm('Delete “${s.title}” from the library?')) p.deleteSong(s);
-                      },
-                      itemBuilder: (_) => [
-                        PopupMenuItem(value: 'edit', child: Text('Edit song', style: TextStyle(color: k.text))),
-                        PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: k.red))),
-                      ],
-                    ),
-                  ]),
-                );
-              },
-            );
+  bool _selecting = false;
+  final Set<int> _picked = {};
+  bool _dropping = false;
+
+  Widget _songs(Cockpit k) {
+    final st = BibleStyle.to;
+    Widget seg(String v, String label) => Obx(() {
+          final on = st.songLines.value == v;
+          return InkWell(
+            borderRadius: BorderRadius.circular(4),
+            onTap: () => st.setSongLines(v),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(color: on ? k.text : Colors.transparent, borderRadius: BorderRadius.circular(4)),
+              child: Text(label, style: TextStyle(color: on ? k.bg : k.muted, fontSize: 11, fontWeight: FontWeight.w700)),
+            ),
+          );
+        });
+    final list = Obx(() {
+      p.version.value; // rebuild when the library changes
+      final found = p.searchSongs(_songQuery.text);
+      final showingSong = p.showing.value?.songId;
+      final liveSong = p.liveItem.value?.songId;
+      if (found.isEmpty) {
+        return Center(
+          child: Text(p.songs.isEmpty ? 'No songs yet. Add one with “New”, import, or drop song files here.' : 'No song matches.',
+              textAlign: TextAlign.center, style: TextStyle(color: k.muted)),
+        );
+      }
+      return ListView.separated(
+        itemCount: found.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 4),
+        itemBuilder: (_, i) {
+          final s = found[i];
+          final selected = s.id == showingSong;
+          final picked = _picked.contains(s.id);
+          return _Row(
+            selected: selected || picked,
+            onTap: _selecting
+                ? () => setState(() => picked ? _picked.remove(s.id) : _picked.add(s.id!))
+                : () => p.showSong(s),
+            onDoubleTap: () => p.addToSchedule(ScheduleItem.song(s)),
+            leading: _selecting
+                ? Icon(picked ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, size: 18, color: picked ? k.text : k.muted)
+                : Icon(Icons.music_note_rounded, size: 18, color: selected ? k.text : k.muted),
+            title: s.title,
+            subtitle: s.credit,
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (s.id != null && s.id == liveSong) Padding(padding: const EdgeInsets.only(right: 4), child: CTag('LIVE', color: k.text)),
+              if (!_selecting) ...[
+                IconButton(
+                  tooltip: 'Add to schedule',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.playlist_add_rounded, color: k.text, size: 20),
+                  onPressed: () {
+                    p.addToSchedule(ScheduleItem.song(s));
+                    _toast('Added “${s.title}” to the schedule');
+                  },
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'More',
+                  color: k.panel,
+                  icon: Icon(Icons.more_horiz_rounded, color: k.muted, size: 20),
+                  onSelected: (v) async {
+                    if (v == 'edit') SongEditor.open(context, song: s);
+                    if (v == 'delete' && await _confirm('Delete “${s.title}” from the library?')) p.deleteSong(s);
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(value: 'edit', child: Text('Edit song', style: TextStyle(color: k.text))),
+                    PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: k.text))),
+                  ],
+                ),
+              ],
+            ]),
+          );
+        },
+      );
+    });
+    return Column(key: const ValueKey('songs'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Obx(() => Text('${p.songs.length} songs', style: TextStyle(color: k.muted, fontSize: 12))),
+        const Spacer(),
+        _MiniButton(label: 'Online', icon: Icons.public_rounded, tooltip: 'Find lyrics online (CCLI SongSelect)', onTap: () => _online(context)),
+        const SizedBox(width: 4),
+        _MiniButton(label: 'New', icon: Icons.add_rounded, tooltip: 'Write a new song', onTap: () => SongEditor.open(context)),
+        const SizedBox(width: 4),
+        _MiniButton(
+          label: _selecting ? 'Done' : 'Select',
+          icon: _selecting ? Icons.check_rounded : Icons.checklist_rounded,
+          on: _selecting,
+          tooltip: 'Choose several songs',
+          onTap: () => setState(() {
+            _selecting = !_selecting;
+            _picked.clear();
           }),
         ),
-        const SizedBox(height: 6),
+      ]),
+      const SizedBox(height: 6),
+      TextField(
+        controller: _songQuery,
+        style: TextStyle(color: k.text),
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          isDense: true,
+          prefixIcon: const Icon(Icons.search_rounded, size: 20),
+          hintText: 'Search titles, authors, lyrics',
+          suffixIcon: _songQuery.text.isEmpty ? null : IconButton(icon: const Icon(Icons.close_rounded, size: 18), onPressed: () => setState(_songQuery.clear)),
+        ),
+      ),
+      const SizedBox(height: 6),
+      // How songs go on the screens: lines per slide, language, text animation.
+      Row(children: [
+        Text('Lines', style: TextStyle(color: k.muted, fontSize: 11)),
+        const SizedBox(width: 4),
+        Container(
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.line)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [seg('auto', 'Auto'), seg('1', '1'), seg('2', '2'), seg('4', '4'), seg('6', '6')]),
+        ),
+        const Spacer(),
+        Obx(() => PopupMenuButton<String>(
+              tooltip: 'Language on the screens',
+              color: k.panel,
+              onSelected: st.setSongLanguage,
+              itemBuilder: (_) => [
+                for (final e in const {'primary': 'Primary', 'translation': 'Translation', 'both': 'Primary + translation'}.entries)
+                  CheckedPopupMenuItem(value: e.key, checked: st.songLanguage.value == e.key, child: Text(e.value)),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.translate_rounded, size: 15, color: st.songLanguage.value == 'primary' ? k.muted : k.text),
+                  const SizedBox(width: 3),
+                  Text(switch (st.songLanguage.value) { 'translation' => 'Translation', 'both' => 'Both', _ => 'Primary' },
+                      style: TextStyle(color: k.text, fontSize: 11)),
+                ]),
+              ),
+            )),
+        Builder(
+          builder: (c) => Obx(() => _MiniButton(
+                label: 'fx',
+                icon: Icons.animation_rounded,
+                on: st.songAnimation.value.on,
+                tooltip: 'How lyrics appear: word by word and more',
+                onTap: () => showTextAnimation(c, songs: true),
+              )),
+        ),
+      ]),
+      const SizedBox(height: 6),
+      Expanded(
+        child: DropTarget(
+          onDragEntered: (_) => setState(() => _dropping = true),
+          onDragExited: (_) => setState(() => _dropping = false),
+          onDragDone: (d) async {
+            setState(() => _dropping = false);
+            await _importPaths([for (final f in d.files) f.path]);
+          },
+          child: Stack(children: [
+            Positioned.fill(child: list),
+            if (_dropping)
+              Positioned.fill(
+                child: Container(
+                  decoration: BoxDecoration(color: k.bg.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(8), border: Border.all(color: k.text, width: 1.5)),
+                  alignment: Alignment.center,
+                  child: Text('Drop OpenLyrics (.xml), ChordPro (.pro) or text files', textAlign: TextAlign.center, style: TextStyle(color: k.text)),
+                ),
+              ),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 6),
+      if (_selecting)
+        Row(children: [
+          Expanded(child: Text('${_picked.length} chosen', style: TextStyle(color: k.muted, fontSize: 12))),
+          _MiniButton(
+            label: 'Add to schedule',
+            icon: Icons.playlist_add_rounded,
+            onTap: _picked.isEmpty
+                ? null
+                : () {
+                    for (final s in p.songs.where((s) => _picked.contains(s.id))) {
+                      p.addToSchedule(ScheduleItem.song(s));
+                    }
+                    _toast('${_picked.length} songs added to the schedule');
+                  },
+          ),
+          const SizedBox(width: 4),
+          _MiniButton(
+            label: 'Delete',
+            icon: Icons.delete_outline_rounded,
+            onTap: _picked.isEmpty
+                ? null
+                : () async {
+                    final n = _picked.length;
+                    if (!await _confirm('Delete $n song${n == 1 ? '' : 's'} from the library?')) return;
+                    await p.deleteSongs(p.songs.where((s) => _picked.contains(s.id)).toList());
+                    setState(_picked.clear);
+                  },
+          ),
+        ])
+      else
         Row(children: [
           Expanded(child: Text('Click to view · double-click to add', style: AppFonts.label(k.muted, size: 10))),
-          CButton('Import', icon: Icons.download_rounded, height: 30, tooltip: 'Songs from CCLI SongSelect (.txt, .usr), OpenLyrics (.xml) or text files', onPressed: _importSongs),
+          PopupMenuButton<String>(
+            tooltip: 'Import songs',
+            color: k.panel,
+            onSelected: (v) => v == 'ew' ? _importEasyWorship() : _importSongs(),
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'files', child: Text('Song files… (SongSelect, OpenLyrics, ChordPro, text)', style: TextStyle(color: k.text))),
+              PopupMenuItem(value: 'ew', child: Text('EasyWorship library… (Songs.db + SongWords.db)', style: TextStyle(color: k.text))),
+            ],
+            child: const IgnorePointer(child: _MiniButton(label: 'Import', icon: Icons.download_rounded, onTap: _noop)),
+          ),
         ]),
-      ]);
+    ]);
+  }
+
+  Future<void> _importPaths(List<String> paths) async {
+    if (paths.isEmpty) return;
+    final dbs = paths.where((x) => x.toLowerCase().endsWith('.db')).toList();
+    if (dbs.isNotEmpty) return _importEasyWorship(dbs);
+    final (added, skipped, failed) = await p.importSongs(paths);
+    _toast([
+      '$added song${added == 1 ? '' : 's'} added',
+      if (skipped > 0) '$skipped already in the library',
+      if (failed > 0) '$failed could not be read',
+    ].join(' · '));
+  }
+
+  Future<void> _importEasyWorship([List<String>? chosen]) async {
+    try {
+      final paths = chosen ?? await FileChooser.pickPaths(extensions: const ['db'], prompt: 'Choose EasyWorship Songs.db and SongWords.db (from Databases › Data)');
+      if (paths.isEmpty) return;
+      final (songsDb, wordsDb) = EasyWorshipReader.pair(paths);
+      if (songsDb == null || wordsDb == null) {
+        _toast('Choose both Songs.db and SongWords.db from EasyWorship’s Databases › Data folder.');
+        return;
+      }
+      _toast('Reading the EasyWorship library…');
+      final found = await EasyWorshipReader.read(songsDb, wordsDb);
+      final (added, skipped) = await p.addSongs(found);
+      _toast(['$added song${added == 1 ? '' : 's'} added from EasyWorship', if (skipped > 0) '$skipped already in the library'].join(' · '));
+    } catch (e) {
+      _toast('Could not read the EasyWorship library: $e');
+    }
+  }
+
+  /// Opens CCLI SongSelect's search in the browser with what was typed.
+  Future<void> _online(BuildContext context) async {
+    final q = _songQuery.text.trim();
+    final url = 'https://songselect.ccli.com/search/results?search=${Uri.encodeQueryComponent(q)}';
+    try {
+      if (Platform.isMacOS) {
+        await Process.run('open', [url]);
+      } else if (Platform.isWindows) {
+        await Process.run('cmd', ['/c', 'start', '', url]);
+      } else {
+        await Process.run('xdg-open', [url]);
+      }
+      _toast(q.isEmpty ? 'Opened SongSelect. Download the lyrics (.txt), then drop the file here.' : 'Searching SongSelect for “$q”. Download the lyrics, then drop the file here.');
+    } catch (e) {
+      _toast('Could not open the browser: $e');
+    }
+  }
 
   Future<void> _importSongs() async {
     try {
-      final paths = await FileChooser.pickPaths(extensions: SongImport.extensions, prompt: 'Choose song files (SongSelect .txt / .usr, OpenLyrics .xml)');
+      final paths = await FileChooser.pickPaths(extensions: SongImport.extensions, prompt: 'Choose song files (SongSelect .txt / .usr, OpenLyrics .xml, ChordPro .pro)');
       if (paths.isEmpty) return;
       final (added, skipped, failed) = await p.importSongs(paths);
       final parts = [
@@ -697,5 +891,44 @@ class ListenBar extends StatelessWidget {
         ]),
       );
     });
+  }
+}
+
+
+void _noop() {}
+
+/// A small labelled button for panel headers.
+class _MiniButton extends StatelessWidget {
+  const _MiniButton({required this.label, required this.icon, this.onTap, this.on = false, this.tooltip});
+
+  final String label;
+  final IconData icon;
+  final VoidCallback? onTap;
+  final bool on;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (on ? k.bg : k.text);
+    final b = Material(
+      color: on ? k.text : k.bezel,
+      borderRadius: BorderRadius.circular(6),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: onTap,
+        child: Container(
+          height: 26,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: on ? k.text : k.line)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 14, color: fg),
+            const SizedBox(width: 4),
+            Text(label, style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.w600)),
+          ]),
+        ),
+      ),
+    );
+    return tooltip == null ? b : Tooltip(message: tooltip!, child: b);
   }
 }
