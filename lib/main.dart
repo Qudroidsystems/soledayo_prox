@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'widgets/word_study.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -10,6 +11,7 @@ import 'controllers/led_wall.dart';
 import 'controllers/output_client.dart';
 import 'controllers/presenter.dart';
 import 'core/config.dart';
+import 'core/storage.dart';
 import 'services/license_service.dart';
 import 'services/display_window.dart';
 import 'services/media_store.dart';
@@ -44,8 +46,9 @@ Future<void> main(List<String> args) async {
     await DisplayWindow.setup();
     final stage = AppConfig.isStageOutput || args.contains('--stage');
     final led = AppConfig.ledOutputId;
-    Get.put(OutputClient(role: led.isNotEmpty ? 'led' : (stage ? 'stage' : 'output'), name: DisplayWindow.screenLabel, ledId: led), permanent: true);
-    runApp(ProxApp(mode: mode, stage: stage, led: led.isNotEmpty));
+    final ndi = AppConfig.isNdiOutput;
+    Get.put(OutputClient(role: ndi ? 'ndi' : (led.isNotEmpty ? 'led' : (stage ? 'stage' : 'output')), name: DisplayWindow.screenLabel, ledId: led), permanent: true);
+    runApp(ProxApp(mode: mode, stage: stage, led: led.isNotEmpty, ndi: ndi));
   } else {
     await Get.putAsync(() => LicenseService().start(), permanent: true); // free trial and licence (SoleXpro website)
     await Get.putAsync(() => OutputService().start(), permanent: true);
@@ -84,6 +87,7 @@ Future<void> main(List<String> args) async {
       if (listener.autoLive.value && !singing) p.showWordStudy(w.entry, live: true);
     };
     await Get.putAsync(() => Recorder().start(), permanent: true); // recording the live output
+    if (Store.ndiOn) unawaited(OutputService.to.open(OutputKind.ndi)); // NDI was on last time
 
     // SOLEDAYO Connect: songs and announcements from phones, team chat, phones following the service, AI help.
     final connect = await Get.putAsync(() => ConnectHub().start(), permanent: true);
