@@ -42,11 +42,12 @@ class MotionBackground extends StatefulWidget {
 
 class _MotionBackgroundState extends State<MotionBackground> with SingleTickerProviderStateMixin {
   // One slow loop of two minutes; every style is drawn from this one clock.
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 120));
+  late final AnimationController _c;
 
   @override
   void initState() {
     super.initState();
+    _c = AnimationController(vsync: this, duration: const Duration(seconds: 120));
     if (widget.still) {
       _c.value = 0.137;
     } else {

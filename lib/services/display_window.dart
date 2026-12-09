@@ -53,7 +53,7 @@ class DisplayWindow {
     stdout.writeln('Using: $screenLabel (${onOwnScreen ? 'secondary' : 'primary'})');
 
     final options = WindowOptions(
-      title: 'SOLEDAYO ProX — Output',
+      title: 'SOLEDAYO Xpro — Output',
       backgroundColor: Colors.black,
       size: const Size(960, 540),
       center: !onOwnScreen,

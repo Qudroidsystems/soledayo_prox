@@ -385,6 +385,13 @@ class LiveState {
     this.nameTitle = '',
     this.nameStyle = 'gold',
     this.stageLayout = const {},
+    this.screenMessage = '',
+    this.messageStyle = 'ticker',
+    this.messageColor = 'gold',
+    this.messageLabel = '',
+    this.messageSpeed = 2,
+    this.messageId = 0,
+    this.watermark = '',
   });
 
   final String text;
@@ -434,7 +441,7 @@ class LiveState {
   }
 
   /// Countdown for the stage display (and, if [timerOnMain], the main screen):
-  /// '' = none, 'x' = followed from SOLEDAYO X, 'prox' = ProX's own countdown.
+  /// '' = none, 'x' = followed from SOLEDAYO X, 'prox' = Xpro's own countdown.
   final String timerSource;
   final String timerLabel; // "Sermon", "Service starts in"
   final String timerNext; // next segment in SOLEDAYO X
@@ -466,6 +473,20 @@ class LiveState {
   final String nameTag;
   final String nameTitle;
   final String nameStyle;
+
+  /// A message on the main screen for the congregation (see ScreenMessageLayer): its look
+  /// ('ticker' scrolls along the bottom, 'banner' slides in, 'alert' pops up in the middle),
+  /// colour, label ("ANNOUNCEMENT"), scrolling speed (1 slow … 3 fast) and a number that changes
+  /// with every new message, so the same words sent twice still play their entrance again.
+  final String screenMessage;
+  final String messageStyle;
+  final String messageColor;
+  final String messageLabel;
+  final int messageSpeed;
+  final int messageId;
+
+  /// The licence mark on the screens: '' none, 'trial' small in a corner, 'expired' large.
+  final String watermark;
 
   /// How the stage display is arranged (StageLayout.toJson()).
   final Map<String, dynamic> stageLayout;
@@ -516,6 +537,13 @@ class LiveState {
     String? nameTitle,
     String? nameStyle,
     Map<String, dynamic>? stageLayout,
+    String? screenMessage,
+    String? messageStyle,
+    String? messageColor,
+    String? messageLabel,
+    int? messageSpeed,
+    int? messageId,
+    String? watermark,
   }) =>
       LiveState(
         text: text ?? this.text,
@@ -558,6 +586,13 @@ class LiveState {
         nameTitle: nameTitle ?? this.nameTitle,
         nameStyle: nameStyle ?? this.nameStyle,
         stageLayout: stageLayout ?? this.stageLayout,
+        screenMessage: screenMessage ?? this.screenMessage,
+        messageStyle: messageStyle ?? this.messageStyle,
+        messageColor: messageColor ?? this.messageColor,
+        messageLabel: messageLabel ?? this.messageLabel,
+        messageSpeed: messageSpeed ?? this.messageSpeed,
+        messageId: messageId ?? this.messageId,
+        watermark: watermark ?? this.watermark,
       );
 
   Map<String, dynamic> toJson() => {
@@ -601,6 +636,13 @@ class LiveState {
         'nameTitle': nameTitle,
         'nameStyle': nameStyle,
         'stageLayout': stageLayout,
+        'screenMessage': screenMessage,
+        'messageStyle': messageStyle,
+        'messageColor': messageColor,
+        'messageLabel': messageLabel,
+        'messageSpeed': messageSpeed,
+        'messageId': messageId,
+        'watermark': watermark,
       };
 
   factory LiveState.fromJson(Map<String, dynamic> j) => LiveState(
@@ -644,6 +686,13 @@ class LiveState {
         nameTitle: j['nameTitle'] as String? ?? '',
         nameStyle: j['nameStyle'] as String? ?? 'gold',
         stageLayout: j['stageLayout'] is Map ? Map<String, dynamic>.from(j['stageLayout'] as Map) : const {},
+        screenMessage: j['screenMessage'] as String? ?? '',
+        messageStyle: j['messageStyle'] as String? ?? 'ticker',
+        messageColor: j['messageColor'] as String? ?? 'gold',
+        messageLabel: j['messageLabel'] as String? ?? '',
+        messageSpeed: (j['messageSpeed'] as num?)?.toInt() ?? 2,
+        messageId: (j['messageId'] as num?)?.toInt() ?? 0,
+        watermark: j['watermark'] as String? ?? '',
       );
 }
 

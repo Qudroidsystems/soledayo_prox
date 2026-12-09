@@ -4,7 +4,7 @@ import 'package:soledayo_prox/core/config.dart';
 
 void main() {
   test('app identity', () {
-    expect(AppConfig.appName, 'SOLEDAYO ProX');
+    expect(AppConfig.appName, 'SOLEDAYO Xpro');
     expect(AppConfig.port, isNot(4545)); // does not clash with SOLEDAYO X
   });
 

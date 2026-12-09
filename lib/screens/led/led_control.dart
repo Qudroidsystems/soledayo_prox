@@ -158,9 +158,9 @@ class _Side extends StatelessWidget {
         ZoneKind.announcements => '${z.items.length} announcements · ${z.seconds} s each',
         ZoneKind.scripture => z.reference.isEmpty ? 'No verse chosen' : z.reference,
         ZoneKind.clock => z.clock24 ? '24-hour' : '12-hour',
-        ZoneKind.countdown => 'ProX countdown',
+        ZoneKind.countdown => 'Xpro countdown',
         ZoneKind.ticker => z.text,
-        ZoneKind.camera => 'Part 2',
+        ZoneKind.camera => z.cameraName.isEmpty ? 'Default camera' : z.cameraName,
       };
 }
 
@@ -439,7 +439,7 @@ class ZoneControls extends StatelessWidget {
       case ZoneKind.countdown:
         return [Text('Shows the countdown from the Timer button in Presenter (or the SOLEDAYO X timer).', style: TextStyle(color: k.muted, fontSize: 13))];
       case ZoneKind.camera:
-        return [Text('Live cameras and capture cards come in part 2. This zone shows a placeholder until then.', style: TextStyle(color: k.muted, fontSize: 13))];
+        return [Text('Shows ${z.cameraName.isEmpty ? 'the default camera' : z.cameraName} live on the LED output. Change the camera in Design › Edit zone. The previews here show a placeholder, so the camera stays free for the wall.', style: TextStyle(color: k.muted, fontSize: 13))];
     }
   }
 }

@@ -9,15 +9,18 @@ import 'controllers/led_wall.dart';
 import 'controllers/output_client.dart';
 import 'controllers/presenter.dart';
 import 'core/config.dart';
+import 'services/license_service.dart';
 import 'services/display_window.dart';
 import 'services/media_store.dart';
 import 'services/output_service.dart';
 import 'services/verse_listener.dart';
 import 'services/song_follower.dart';
 import 'services/recorder.dart';
+import 'services/operator_link.dart';
+import 'services/connect_hub.dart';
 import 'data/models.dart';
 
-/// SOLEDAYO ProX — church presentation software (songs, Bible, media, multi-screen output).
+/// SOLEDAYO Xpro — church presentation software (songs, Bible, media, multi-screen output).
 ///
 /// One app, two modes:
 ///  - operator: the console on the laptop (library, schedule, preview, live) and the network hub
@@ -36,8 +39,10 @@ Future<void> main(List<String> args) async {
     Get.put(OutputClient(role: led.isNotEmpty ? 'led' : (stage ? 'stage' : 'output'), name: DisplayWindow.screenLabel, ledId: led), permanent: true);
     runApp(ProxApp(mode: mode, stage: stage, led: led.isNotEmpty));
   } else {
+    await Get.putAsync(() => LicenseService().start(), permanent: true); // free trial and licence (SOLEDAYO Xpro website)
     await Get.putAsync(() => OutputService().start(), permanent: true);
     await Get.putAsync(() => Account().start(), permanent: true); // church account and roles (optional)
+    await Get.putAsync(() => OperatorLink().start(), permanent: true); // joining another Xpro as a second operator
     await Get.putAsync(() => Presenter().start(), permanent: true);
     await Get.putAsync(() => LedWall().start(), permanent: true); // LED wall layouts, zones and outputs
     // Verse detection: suggestions from what the preacher says; auto-preview puts them in the slide grid.
@@ -57,6 +62,30 @@ Future<void> main(List<String> args) async {
       }
     };
     await Get.putAsync(() => Recorder().start(), permanent: true); // recording the live output
+
+    // SOLEDAYO Connect: songs and announcements from phones, team chat, phones following the service, AI help.
+    final connect = await Get.putAsync(() => ConnectHub().start(), permanent: true);
+    final presenter = Presenter.to;
+    connect.onNotice = (text, urgent) => presenter.say(urgent ? 'URGENT · $text' : text);
+    void shareSongs() => connect.shareSongs([
+          for (final s in presenter.songs)
+            (s.title, s.author, {for (final x in s.sections) x.label.replaceAll(RegExp(r'\s*\d+$'), '')}.join(', ')),
+        ]);
+    ever(presenter.songs, (_) => shareSongs());
+    ever(Account.to.signedIn, (_) => shareSongs());
+    shareSongs();
+    ever(presenter.version, (_) {
+      if (presenter.joinedToMain) return; // the main laptop shares what is live
+      final l = presenter.liveState;
+      connect.sendLive(
+        text: l.text,
+        group: l.group,
+        title: l.itemTitle,
+        kind: l.kind,
+        service: presenter.serviceName.value,
+        clear: l.clearText || l.black || l.logo,
+      );
+    });
     runApp(ProxApp(mode: mode));
   }
 }

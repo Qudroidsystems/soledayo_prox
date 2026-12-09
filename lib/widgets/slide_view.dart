@@ -12,8 +12,11 @@ import '../services/video_tools.dart';
 import 'animated_logo.dart';
 import 'countdown_text.dart';
 import 'motion.dart';
+import 'camera_feed.dart';
 import 'motion_background.dart';
+import 'license_watermark.dart';
 import 'name_tag.dart';
+import 'screen_message.dart';
 import 'video_layer.dart';
 
 /// Draws one slide exactly as the congregation sees it, in three layers:
@@ -121,10 +124,23 @@ class SlideView extends StatelessWidget {
           child: SizedBox(
             width: canvas.width,
             height: canvas.height,
-            child: NameTagLayer(name: s.nameTag, title: s.nameTitle, style: s.nameStyle, animate: animate && !thumbnail),
+            child: Stack(fit: StackFit.expand, children: [
+              NameTagLayer(name: s.nameTag, title: s.nameTitle, style: s.nameStyle, animate: animate && !thumbnail),
+              ScreenMessageLayer(
+                text: s.screenMessage,
+                style: s.messageStyle,
+                color: s.messageColor,
+                label: s.messageLabel,
+                speed: s.messageSpeed,
+                id: s.messageId,
+                animate: animate && !thumbnail,
+              ),
+            ]),
           ),
         ),
       if (s.timerOnMain && s.hasTimer && !s.black && !thumbnail) _timer(s, big: hideWords || (s.text.trim().isEmpty && !s.hasMedia)),
+      if (s.watermark.isNotEmpty && !thumbnail)
+        FittedBox(fit: BoxFit.contain, child: SizedBox(width: canvas.width, height: canvas.height, child: LicenseWatermark(kind: s.watermark))),
     ]);
     // Its own layer: a slide changing does not make the rest of the window repaint.
     return RepaintBoundary(child: rounded > 0 ? ClipRRect(borderRadius: BorderRadius.circular(rounded), child: body) : ClipRect(child: body));
@@ -165,6 +181,9 @@ class SlideView extends StatelessWidget {
 
   Widget _background(LiveState s, SlideTheme t) {
     if (s.black || s.clearBackground) return const ColoredBox(key: ValueKey('bg-black'), color: Colors.black);
+    if (s.bgMedia.startsWith('camera:')) {
+      return CameraFeed(key: ValueKey('bg-${s.bgMedia}'), device: s.bgMedia.substring(7), name: 'Live camera', thumbnail: thumbnail);
+    }
     final motion = MotionBackgrounds.indexOf(s.bgMedia);
     if (motion != null) return MotionBackground(key: ValueKey('bg-${s.bgMedia}'), index: motion, still: thumbnail);
     if (s.bgMedia.isNotEmpty) {

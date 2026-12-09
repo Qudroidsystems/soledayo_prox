@@ -10,7 +10,7 @@ import '../../widgets/motion.dart';
 import '../../widgets/countdown_text.dart';
 
 /// The timer on the stage display (and optionally the main screen): followed from SOLEDAYO X,
-/// or ProX's own countdown ("Service starts in 5:00").
+/// or Xpro's own countdown ("Service starts in 5:00").
 class TimerDialog extends StatefulWidget {
   const TimerDialog({super.key});
 
@@ -115,7 +115,7 @@ class _TimerDialogState extends State<TimerDialog> {
                     ? Row(children: [
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            CLabel(state.timerSource == 'x' ? 'From SOLEDAYO X' : 'ProX countdown'),
+                            CLabel(state.timerSource == 'x' ? 'From SOLEDAYO X' : 'Xpro countdown'),
                             Text(state.timerLabel, style: TextStyle(color: k.text, fontWeight: FontWeight.w600)),
                             if (state.timerNext.isNotEmpty) Text('Next: ${state.timerNext}', style: TextStyle(color: k.muted, fontSize: 12)),
                           ]),
@@ -231,7 +231,7 @@ class _TimerDialogState extends State<TimerDialog> {
               ],
               const SizedBox(height: 8),
               Wrap(spacing: 8, runSpacing: 8, children: [
-                CButton('Send ProX schedule as the rundown…',
+                CButton('Send Xpro schedule as the rundown…',
                     icon: Icons.upload_rounded, height: 36, color: k.cyan, onPressed: link.canControl && p.schedule.isNotEmpty ? () => _rundown(context) : null),
               ]),
               SwitchListTile(
@@ -250,7 +250,7 @@ class _TimerDialogState extends State<TimerDialog> {
               ),
               const Divider(),
 
-              // ---- ProX countdown
+              // ---- Xpro countdown
               const CLabel('Countdown'),
               const SizedBox(height: 6),
               TextField(controller: _label, style: TextStyle(color: k.text), decoration: const InputDecoration(isDense: true, labelText: 'Label', hintText: 'Service starts in')),

@@ -155,7 +155,9 @@ class _TemplateGalleryState extends State<TemplateGallery> {
                   width: 520,
                   child: CPanel(
                     title: _picked.name,
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    // Expanded: the panel's column then has a height, so the Spacer below can push the buttons down.
+                    child: Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       AspectRatio(
                         aspectRatio: 16 / 9,
                         child: SlideView(state: _state(_picked, words: _showWords), rounded: 8, playVideo: true, forceMute: true),
@@ -199,7 +201,8 @@ class _TemplateGalleryState extends State<TemplateGallery> {
                       ]),
                       const SizedBox(height: 6),
                       Text('Added templates appear in Themes, where you can change the font, colours and box.', style: TextStyle(color: k.muted, fontSize: 11)),
-                    ]),
+                      ]),
+                    ),
                   ),
                 ),
               ]),

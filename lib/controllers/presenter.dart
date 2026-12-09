@@ -13,14 +13,17 @@ import '../data/models.dart';
 import '../data/slide_theme.dart';
 import '../data/stage_layout.dart';
 import '../data/song_import.dart';
+import '../services/license_service.dart';
 import '../services/bible_store.dart';
 import '../services/hub_server.dart';
 import '../services/library_db.dart';
 import '../services/media_store.dart';
+import '../services/operator_link.dart';
 import '../services/output_service.dart';
 import '../services/presentation_import.dart';
 import '../services/timer_link.dart';
 import '../services/video_tools.dart';
+import '../widgets/motion_background.dart';
 import 'account.dart';
 import 'led_wall.dart';
 
@@ -96,6 +99,22 @@ class Presenter extends GetxService {
   final RxInt nameTagSeconds = 10.obs;
   Timer? _nameTimer;
 
+  /// A message on the main screen for the congregation (empty = none), and how it looks.
+  final RxString screenMessage = ''.obs;
+  final RxString messageStyle = 'ticker'.obs; // ticker | banner | alert
+  final RxString messageColor = 'gold'.obs;
+  final RxString messageLabel = 'Announcement'.obs;
+  final RxInt messageSpeed = 2.obs;
+
+  /// Seconds the message stays (0 = until cleared).
+  final RxInt messageSeconds = 0.obs;
+
+  /// Where the message box sends: 'screen', 'stage' or 'both'.
+  final RxString messageTarget = 'screen'.obs;
+  final RxList<String> recentMessages = <String>[].obs;
+  int _messageId = 0;
+  Timer? _messageTimer;
+
   /// Background chosen live (a picture or looping video from the media library); empty = the theme's.
   final RxString bgMedia = ''.obs;
   final RxString bgMediaType = ''.obs;
@@ -117,7 +136,7 @@ class Presenter extends GetxService {
   Timer? _fade;
   bool _preparing = false;
 
-  // ---- timer: followed from SOLEDAYO X, or ProX's own countdown ----
+  // ---- timer: followed from SOLEDAYO X, or Xpro's own countdown ----
   late final TimerLink timerLink = TimerLink(onChange: _changed);
 
   /// auto (SOLEDAYO X when it is running, else the countdown) | x | prox | off
@@ -152,6 +171,19 @@ class Presenter extends GetxService {
   /// "Bro. Tunde · next" — shown on the laptop when a phone does something.
   final RxnString lastRemote = RxnString();
 
+  // ---- several operators ----
+  /// The look of what a joined operator put live (their theme); null = this laptop's themes.
+  final Rxn<SlideTheme> liveTheme = Rxn<SlideTheme>();
+
+  /// Who put the live item up ("Tolu · Scripture"); empty = this laptop.
+  final RxString liveBy = ''.obs;
+
+  /// Joined operators must wait for this laptop to take their items live.
+  final RxBool operatorApprove = false.obs;
+
+  /// Items joined operators asked to put live (approval on).
+  final RxList<PendingLive> pendingLive = <PendingLive>[].obs;
+
   HubServer? _hub;
   bool _publishQueued = false;
   Timer? _saveTimer;
@@ -168,6 +200,8 @@ class Presenter extends GetxService {
     transitionMs.value = Store.transitionMs;
     _loadStageAndNames();
     _restoreSchedule();
+    // The screens show the trial / unlicensed mark: send it again when the licence changes.
+    if (Get.isRegistered<LicenseService>()) ever(LicenseService.to.status, (_) => _changed());
     await MediaStore.init();
 
     try {
@@ -188,7 +222,14 @@ class Presenter extends GetxService {
       snapshot: snapshot,
       onCommand: _onRemote,
       onClientsChanged: _onClients,
+      operatorExtra: operatorExtra,
     );
+    operatorApprove.value = Store.operatorApprove;
+    if (Get.isRegistered<OperatorLink>()) {
+      OperatorLink.to
+        ..onState = mirror
+        ..onNotice = _say;
+    }
     if (!await _hub!.start()) _say(_hub!.error ?? 'Could not start the network hub');
     addresses.assignAll(await HubServer.localAddresses());
 
@@ -437,6 +478,15 @@ class Presenter extends GetxService {
   /// The live background layer: a picture or looping video, or null for the theme's own background.
   void setBackgroundMedia(MediaItem? m) {
     if (!_may('live.control', 'changing the background')) return;
+    if (joinedToMain) {
+      final file = m?.file ?? '';
+      if (file.isNotEmpty) {
+        OperatorLink.to.sendMedia([file]).then((_) => _relay('bg', {'media': file, 'type': m?.type ?? ''}));
+      } else {
+        _relay('bg', {'media': '', 'type': ''});
+      }
+      return;
+    }
     bgMedia.value = m?.file ?? '';
     bgMediaType.value = m?.type ?? '';
     clearBackground.value = false;
@@ -838,6 +888,17 @@ class Presenter extends GetxService {
     if (!_may('live.control', 'putting slides on the screens')) return;
     final slides = slidesOf(item);
     if (slides.isEmpty) return;
+    if (joinedToMain) {
+      final link = OperatorLink.to;
+      if (!OperatorLanes.allows(link.lane.value, item.kind)) {
+        _say('Your part is ${OperatorLanes.label(link.lane.value)}: ask the main operator to put this up');
+        return;
+      }
+      link.goLive(item, slides, slide.clamp(0, slides.length - 1), themeFor(item));
+      return;
+    }
+    liveTheme.value = null;
+    liveBy.value = '';
     liveItem.value = item;
     liveItemIndex.value = scheduleIndex ?? schedule.indexWhere((x) => x.id == item.id);
     _followSchedule();
@@ -874,6 +935,14 @@ class Presenter extends GetxService {
   /// Next slide; at the end of an item, on to the next item in the schedule.
   void next() {
     if (!_may('live.control', 'changing the live slide')) return;
+    if (joinedToMain) {
+      if (liveSlides.isEmpty && showing.value != null) {
+        goLiveShowing(0);
+      } else {
+        _relay('next');
+      }
+      return;
+    }
     if (liveItem.value == null || liveSlides.isEmpty) {
       if (showing.value != null) goLiveShowing(0);
       return;
@@ -897,6 +966,7 @@ class Presenter extends GetxService {
 
   void previous() {
     if (!_may('live.control', 'changing the live slide')) return;
+    if (_relay('prev')) return;
     if (liveItem.value == null) return;
     if (liveSlide.value > 0) {
       _setLiveSlide(liveSlide.value - 1);
@@ -913,6 +983,7 @@ class Presenter extends GetxService {
 
   void gotoLiveSlide(int i) {
     if (!_may('live.control', 'changing the live slide')) return;
+    if (_relay('goto', {'index': i})) return;
     if (i < 0 || i >= liveSlides.length) return;
     _setLiveSlide(i);
     clearText.value = logo.value = black.value = false;
@@ -943,6 +1014,7 @@ class Presenter extends GetxService {
 
   void toggleVideoPlay() {
     if (!_may('live.control', 'controlling the video')) return;
+    if (_relay('play')) return;
     if (!liveIsVideo) return;
     if (videoPlaying.value) {
       videoPosMs.value = videoPositionMs;
@@ -960,6 +1032,7 @@ class Presenter extends GetxService {
 
   void restartVideo() {
     if (!_may('live.control', 'controlling the video')) return;
+    if (_relay('restart')) return;
     if (!liveIsVideo) return;
     _fade?.cancel();
     videoVolume.value = Store.videoVolume;
@@ -1009,6 +1082,7 @@ class Presenter extends GetxService {
   /// Fades the sound down over [seconds] while the picture fades away, then stops the video.
   void fadeOutVideo({double seconds = 2.5}) {
     if (!_may('live.control', 'controlling the video')) return;
+    if (_relay('fade')) return;
     if (!liveIsVideo) return;
     _fade?.cancel();
     final start = videoVolume.value;
@@ -1063,15 +1137,18 @@ class Presenter extends GetxService {
 
   void toggleClearText() {
     if (!_may('live.control', 'changing the screens')) return;
+    if (_relay('clear')) return;
     _flip(clearText);
   }
   void toggleClearBackground() {
     if (!_may('live.control', 'changing the screens')) return;
+    if (_relay('clearbg')) return;
     _flip(clearBackground);
   }
 
   void toggleLogo() {
     if (!_may('live.control', 'changing the screens')) return;
+    if (_relay('logo')) return;
     logo.value = !logo.value;
     if (logo.value) black.value = false;
     _changed();
@@ -1079,6 +1156,7 @@ class Presenter extends GetxService {
 
   void toggleBlack() {
     if (!_may('live.control', 'changing the screens')) return;
+    if (_relay('black')) return;
     black.value = !black.value;
     if (black.value) logo.value = false;
     _changed();
@@ -1091,7 +1169,82 @@ class Presenter extends GetxService {
 
   // =================================================================== stage display, name tags
 
+  void _loadMessageLook() {
+    final m = Store.messageLook;
+    messageStyle.value = '${m['style'] ?? 'ticker'}';
+    messageColor.value = '${m['color'] ?? 'gold'}';
+    messageLabel.value = '${m['label'] ?? 'Announcement'}';
+    messageSpeed.value = (m['speed'] as num?)?.toInt() ?? 2;
+    messageSeconds.value = (m['seconds'] as num?)?.toInt() ?? 0;
+    messageTarget.value = '${m['target'] ?? 'screen'}';
+    recentMessages.assignAll(Store.recentMessages);
+  }
+
+  /// Changes how screen messages look (the one showing changes at once).
+  void setMessageLook({String? style, String? color, String? label, int? speed, int? seconds, String? target}) {
+    if (style != null) messageStyle.value = style;
+    if (color != null) messageColor.value = color;
+    if (label != null) messageLabel.value = label;
+    if (speed != null) messageSpeed.value = speed;
+    if (seconds != null) messageSeconds.value = seconds;
+    if (target != null) messageTarget.value = target;
+    Store.setMessageLook({
+      'style': messageStyle.value,
+      'color': messageColor.value,
+      'label': messageLabel.value,
+      'speed': messageSpeed.value,
+      'seconds': messageSeconds.value,
+      'target': messageTarget.value,
+    });
+    if (screenMessage.value.isNotEmpty) _changed();
+  }
+
+  /// Sends the message box to where [messageTarget] says: the main screen, the stage display or both.
+  void sendMessage(String text) {
+    final t = text.trim();
+    if (t.isEmpty) return;
+    final target = messageTarget.value;
+    if (target == 'stage' || target == 'both') sendStageMessage(t);
+    if (target == 'screen' || target == 'both') showScreenMessage(t);
+  }
+
+  /// A message on the main screen for the congregation (parking, a child's parent, a notice).
+  void showScreenMessage(String text, {String? style}) {
+    if (!_may('live.control', 'showing messages on the screen')) return;
+    final t = text.trim();
+    if (t.isEmpty) return clearScreenMessage();
+    if (_relay('screenmsg', {
+      'text': t,
+      'style': style ?? messageStyle.value,
+      'color': messageColor.value,
+      'label': messageLabel.value,
+      'speed': messageSpeed.value,
+      'seconds': messageSeconds.value,
+    })) {
+      return;
+    }
+    if (style != null) messageStyle.value = style;
+    screenMessage.value = t;
+    _messageId++;
+    recentMessages.remove(t);
+    recentMessages.insert(0, t);
+    if (recentMessages.length > 12) recentMessages.removeRange(12, recentMessages.length);
+    Store.setRecentMessages(recentMessages.toList());
+    _messageTimer?.cancel();
+    if (messageSeconds.value > 0) _messageTimer = Timer(Duration(seconds: messageSeconds.value), clearScreenMessage);
+    _changed();
+  }
+
+  void clearScreenMessage() {
+    if (_relay('screenmsg', {'text': ''})) return;
+    _messageTimer?.cancel();
+    if (screenMessage.value.isEmpty) return;
+    screenMessage.value = '';
+    _changed();
+  }
+
   void _loadStageAndNames() {
+    _loadMessageLook();
     try {
       final raw = Store.stageLayout;
       if (raw != null) stageLayout.value = StageLayout.fromJson(Map<String, dynamic>.from(jsonDecode(raw) as Map));
@@ -1118,6 +1271,7 @@ class Presenter extends GetxService {
   void showNameTag(String name, String title, {String? style}) {
     if (!_may('live.control', 'showing name tags')) return;
     if (name.trim().isEmpty) return;
+    if (_relay('nametag', {'name': name.trim(), 'title': title.trim(), 'style': style ?? nameStyle.value})) return;
     nameTag.value = name.trim();
     nameTitle.value = title.trim();
     if (style != null) nameStyle.value = style;
@@ -1127,6 +1281,7 @@ class Presenter extends GetxService {
   }
 
   void hideNameTag() {
+    if (_relay('nametag', {'name': ''})) return;
     _nameTimer?.cancel();
     if (nameTag.value.isEmpty) return;
     nameTag.value = '';
@@ -1155,14 +1310,26 @@ class Presenter extends GetxService {
   /// One of the built-in moving backgrounds behind the words (see MotionBackgrounds).
   void setBackgroundMotion(int i) {
     if (!_may('live.control', 'changing the background')) return;
+    if (_relay('bg', {'media': 'motion:$i', 'type': 'motion'})) return;
     bgMedia.value = 'motion:$i';
     bgMediaType.value = 'motion';
     clearBackground.value = false;
     _changed();
   }
 
+  /// A live camera behind the words: the preacher with the scripture over them ('' = the Mac's default camera).
+  void setBackgroundCamera(String id) {
+    if (!_may('live.control', 'changing the background')) return;
+    if (_relay('bg', {'media': 'camera:$id', 'type': 'camera'})) return;
+    bgMedia.value = 'camera:$id';
+    bgMediaType.value = 'camera';
+    clearBackground.value = false;
+    _changed();
+  }
+
   void sendStageMessage(String m) {
     if (!_may('stage.message', 'sending stage messages')) return;
+    if (_relay('message', {'text': m.trim()})) return;
     stageMessage.value = m.trim();
     if (timerMirror.value && stageMessage.value.isNotEmpty) timerLink.send('addMessage', {'text': stageMessage.value, 'fadeAfterSec': 0});
     _changed();
@@ -1187,7 +1354,7 @@ class Presenter extends GetxService {
     _changed();
   }
 
-  /// Starts ProX's own countdown ("Service starts in 5:00").
+  /// Starts Xpro's own countdown ("Service starts in 5:00").
   void startCountdown(Duration d, {String? label}) {
     if (label != null && label.trim().isNotEmpty) countdownLabel.value = label.trim();
     countdownSet.value = true;
@@ -1253,7 +1420,7 @@ class Presenter extends GetxService {
     if (!timerLink.connected) {
       _say('SOLEDAYO X is not connected');
     } else if (!timerLink.send(action, extra)) {
-      _say('SOLEDAYO X lets ProX watch only: enter its PIN in Timer › SOLEDAYO X to control it from here');
+      _say('SOLEDAYO X lets Xpro watch only: enter its PIN in Timer › SOLEDAYO X to control it from here');
     }
   }
 
@@ -1299,7 +1466,7 @@ class Presenter extends GetxService {
       return false;
     }
     if (!timerLink.loadRundown(serviceName.value, items)) {
-      _say('SOLEDAYO X lets ProX watch only: enter its PIN to send the rundown');
+      _say('SOLEDAYO X lets Xpro watch only: enter its PIN to send the rundown');
       return false;
     }
     _followedIndex = -1;
@@ -1395,7 +1562,7 @@ class Presenter extends GetxService {
       clearBackground: clearBackground.value,
       logo: logo.value,
       black: black.value,
-      theme: themeFor(item).toJson(),
+      theme: (liveTheme.value ?? themeFor(item)).toJson(),
       kind: item?.kind.name ?? 'song',
       media: cur?.media ?? '',
       mediaType: cur?.mediaType ?? '',
@@ -1427,7 +1594,14 @@ class Presenter extends GetxService {
       nameTag: nameTag.value,
       nameTitle: nameTitle.value,
       nameStyle: nameStyle.value,
+      screenMessage: screenMessage.value,
+      messageStyle: messageStyle.value,
+      messageColor: messageColor.value,
+      messageLabel: messageLabel.value,
+      messageSpeed: messageSpeed.value,
+      messageId: _messageId,
       stageLayout: stageLayout.value.toJson(),
+      watermark: Get.isRegistered<LicenseService>() ? LicenseService.to.status.value.watermark : '',
     );
   }
 
@@ -1481,7 +1655,55 @@ class Presenter extends GetxService {
 
   void _onRemote(Map<String, dynamic> m, HubClient from) {
     int idx() => (m['index'] as num?)?.toInt() ?? -1;
-    switch (m['cmd']) {
+    final op = from.role == 'operator';
+    final cmd = '${m['cmd']}';
+    if (op && !operatorMay(from.lane, cmd)) {
+      _hub?.sendTo(from.id, {'type': 'notice', 'text': 'Your part is ${OperatorLanes.label(from.lane)}: ask the main operator'});
+      return;
+    }
+    switch (cmd) {
+      case 'op.live' when op:
+        _operatorLive(m, from);
+        return;
+      case 'op.chat' when op:
+        operatorChat(from.name, '${m['text'] ?? ''}');
+        return;
+      case 'clearbg':
+        toggleClearBackground();
+      case 'bg':
+        final media = '${m['media'] ?? ''}';
+        if (MotionBackgrounds.indexOf(media) != null) {
+          setBackgroundMotion(MotionBackgrounds.indexOf(media)!);
+        } else if (media.startsWith('camera:')) {
+          setBackgroundCamera(media.substring(7));
+        } else if (media.isEmpty || !MediaStore.isSafe(media)) {
+          setBackgroundMedia(null);
+        } else {
+          bgMedia.value = media;
+          bgMediaType.value = '${m['type'] ?? MediaStore.typeOf(media)}';
+          clearBackground.value = false;
+          _changed();
+        }
+      case 'screenmsg':
+        final t = '${m['text'] ?? ''}';
+        if (t.isEmpty) {
+          clearScreenMessage();
+        } else {
+          setMessageLook(
+            color: m['color'] as String?,
+            label: m['label'] as String?,
+            speed: (m['speed'] as num?)?.toInt(),
+            seconds: (m['seconds'] as num?)?.toInt(),
+          );
+          showScreenMessage(t, style: m['style'] as String?);
+        }
+      case 'nametag':
+        final n = '${m['name'] ?? ''}';
+        if (n.isEmpty) {
+          hideNameTag();
+        } else {
+          showNameTag(n, '${m['title'] ?? ''}', style: m['style'] as String?);
+        }
       case 'next':
         next();
       case 'prev':
@@ -1505,18 +1727,172 @@ class Presenter extends GetxService {
       case 'message':
         sendStageMessage(m['text']?.toString() ?? '');
     }
-    final name = from.name.isEmpty ? 'A phone' : from.name;
-    lastRemote.value = '$name · ${m['cmd']}';
+    final name = from.name.isEmpty ? (op ? 'An operator' : 'A phone') : from.name;
+    lastRemote.value = '$name · $cmd';
+  }
+
+  // =================================================================== several operators
+
+  /// This laptop is joined to the main laptop as a second operator.
+  bool get joinedToMain => Get.isRegistered<OperatorLink>() && OperatorLink.to.joined.value;
+
+  /// Sends [cmd] to the main laptop when joined; false when this laptop drives the screens itself.
+  bool _relay(String cmd, [Map<String, dynamic> extra = const {}]) => joinedToMain && OperatorLink.to.command(cmd, extra);
+
+  /// What an operator in [lane] may do besides putting items live (checked again by kind for op.live).
+  static bool operatorMay(String lane, String cmd) {
+    if (lane != 'support') return true;
+    return const {'message', 'nametag', 'screenmsg', 'op.chat'}.contains(cmd);
+  }
+
+  /// Joined operators on this laptop's hub.
+  List<HubClient> get operators => clients.where((c) => c.role == 'operator' && c.canControl).toList();
+
+  void _operatorLive(Map<String, dynamic> m, HubClient from) {
+    try {
+      final item = ScheduleItem.fromJson(Map<String, dynamic>.from(m['item'] as Map));
+      final theme = SlideTheme.fromJson(Map<String, dynamic>.from(m['theme'] as Map));
+      final req = PendingLive(clientId: from.id, by: from.name, lane: from.lane, item: item, slide: (m['slide'] as num?)?.toInt() ?? 0, theme: theme);
+      if (!OperatorLanes.allows(from.lane, item.kind)) {
+        _hub?.sendTo(from.id, {'type': 'notice', 'text': 'Your part is ${OperatorLanes.label(from.lane)}: ask the main operator to put this up'});
+        return;
+      }
+      if (operatorApprove.value) {
+        pendingLive.removeWhere((x) => x.clientId == from.id);
+        pendingLive.add(req);
+        _say('${from.name} wants to put up ${item.title}');
+        _hub?.sendTo(from.id, {'type': 'notice', 'text': 'Waiting for the main operator to put up ${item.title}'});
+        return;
+      }
+      takeOperatorLive(req);
+    } catch (e) {
+      _hub?.sendTo(from.id, {'type': 'notice', 'text': 'The main laptop could not read that item: $e'});
+    }
+  }
+
+  /// Puts a joined operator's item live, in their theme.
+  void takeOperatorLive(PendingLive r) {
+    if (!_may('live.control', 'putting slides on the screens')) return;
+    pendingLive.remove(r);
+    if (r.item.slides.isEmpty) return;
+    liveItem.value = r.item;
+    liveItemIndex.value = -1;
+    liveSlides.assignAll(r.item.slides);
+    _setLiveSlide(r.slide.clamp(0, r.item.slides.length - 1));
+    liveTheme.value = r.theme;
+    liveBy.value = '${r.by} · ${OperatorLanes.label(r.lane)}';
+    clearText.value = logo.value = black.value = false;
+    _changed();
+  }
+
+  void declineOperatorLive(PendingLive r) {
+    pendingLive.remove(r);
+    _hub?.sendTo(r.clientId, {'type': 'notice', 'text': 'The main operator did not put up ${r.item.title}'});
+  }
+
+  void setOperatorApprove(bool v) {
+    operatorApprove.value = v;
+    Store.setOperatorApprove(v);
+    if (!v) pendingLive.clear();
+  }
+
+  void setOperatorLane(HubClient c, String lane) {
+    c.lane = lane;
+    _hub?.sendTo(c.id, {'type': 'lane', 'lane': lane});
+    clients.refresh();
+  }
+
+  void removeOperator(HubClient c) => _hub?.remove(c.id);
+
+  /// A message to every operator. [mine]: typed on this laptop.
+  void operatorChat(String from, String text, {bool mine = false}) {
+    if (text.trim().isEmpty) return;
+    if (joinedToMain) {
+      OperatorLink.to.say(text);
+      return;
+    }
+    final msg = {'type': 'chat', 'from': from, 'text': text.trim()};
+    _hub?.sendToOperators(msg);
+    if (Get.isRegistered<OperatorLink>()) {
+      final chat = OperatorLink.to.chat;
+      chat.insert(0, OperatorChat(from, text.trim(), DateTime.now()));
+      if (chat.length > 50) chat.removeRange(50, chat.length);
+    }
+    if (!mine) _say('$from: ${text.trim()}');
+  }
+
+  /// Leaves the main laptop: this laptop drives its own screens again.
+  Future<void> leaveMain() async {
+    if (Get.isRegistered<OperatorLink>()) await OperatorLink.to.leave();
+    liveTheme.value = null;
+    liveBy.value = '';
+    _changed();
+  }
+
+  /// Sent to joined operators with every update: the live item's slides, so their Live panel matches.
+  Map<String, dynamic> operatorExtra() {
+    final item = liveItem.value;
+    return {
+      'item': item == null ? null : OperatorLink.payload(item, liveSlides),
+      'slide': liveSlide.value,
+      'by': liveBy.value,
+    };
+  }
+
+  /// On a joined laptop: shows what the main laptop shows.
+  void mirror(Map<String, dynamic> m) {
+    try {
+      final live = LiveState.fromJson(Map<String, dynamic>.from(m['live'] as Map));
+      final op = m['op'] is Map ? Map<String, dynamic>.from(m['op'] as Map) : const <String, dynamic>{};
+      final itemJson = op['item'];
+      if (itemJson is Map) {
+        final item = ScheduleItem.fromJson(Map<String, dynamic>.from(itemJson));
+        if (liveItem.value?.id != item.id || liveSlides.length != item.slides.length) {
+          liveItem.value = item;
+          liveSlides.assignAll(item.slides);
+        }
+      } else {
+        liveItem.value = null;
+        liveSlides.clear();
+      }
+      liveItemIndex.value = liveItem.value == null ? -1 : schedule.indexWhere((x) => x.id == liveItem.value!.id);
+      liveSlide.value = liveSlides.isEmpty ? -1 : ((op['slide'] as num?)?.toInt() ?? 0).clamp(0, liveSlides.length - 1);
+      final by = '${op['by'] ?? ''}';
+      liveBy.value = by.isEmpty ? 'Main laptop' : by;
+      liveTheme.value = live.theme.isEmpty ? null : SlideTheme.fromJson(live.theme);
+      clearText.value = live.clearText;
+      clearBackground.value = live.clearBackground;
+      logo.value = live.logo;
+      black.value = live.black;
+      bgMedia.value = live.bgMedia;
+      bgMediaType.value = live.bgMediaType;
+      stageMessage.value = live.stageMessage;
+      nameTag.value = live.nameTag;
+      nameTitle.value = live.nameTitle;
+      nameStyle.value = live.nameStyle;
+      screenMessage.value = live.screenMessage;
+      messageStyle.value = live.messageStyle;
+      messageColor.value = live.messageColor;
+      messageLabel.value = live.messageLabel;
+      messageSpeed.value = live.messageSpeed;
+      _messageId = live.messageId;
+      videoPlaying.value = live.videoPlaying;
+      videoAnchorMs.value = live.videoAnchorMs;
+      videoPosMs.value = live.videoPosMs;
+      _changed();
+    } catch (_) {}
   }
 
   void _onClients(List<HubClient> list) {
-    final before = clients.where((c) => c.role == 'remote').map((c) => c.id).toSet();
+    final before = clients.where((c) => c.role == 'remote' || c.role == 'operator').map((c) => c.id).toSet();
+    pendingLive.removeWhere((r) => !list.any((c) => c.id == r.clientId));
     clients.assignAll(list);
     for (final c in list) {
       if (c.role == 'output' && c.local) OutputService.to.markConnected(OutputKind.main);
       if (c.role == 'stage' && c.local) OutputService.to.markConnected(OutputKind.stage);
       if (c.role == 'led' && c.local && c.ledId.isNotEmpty) OutputService.to.markLedConnected(c.ledId);
       if (c.role == 'remote' && c.canControl && !before.contains(c.id)) _say('${c.name} connected as a remote');
+      if (c.role == 'operator' && c.canControl && !before.contains(c.id)) _say('${c.name} joined as an operator (${OperatorLanes.label(c.lane)})');
     }
   }
 
@@ -1590,4 +1966,16 @@ class LiveStateFor {
         media: s?.media ?? '',
         mediaType: s?.mediaType ?? '',
       );
+}
+
+/// An item a joined operator asked to put live, waiting for the main operator.
+class PendingLive {
+  PendingLive({required this.clientId, required this.by, required this.lane, required this.item, required this.slide, required this.theme});
+
+  final String clientId;
+  final String by;
+  final String lane;
+  final ScheduleItem item;
+  final int slide;
+  final SlideTheme theme;
 }

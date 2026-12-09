@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../core/config.dart';
 
-/// "SOLEDAYO PRO X", animated: the X turns and settles in with a warm glow, the letters rise in one
+/// "SOLEDAYO X PRO", animated: the X turns and settles in with a warm glow, the letters rise in one
 /// after another while the spacing draws together, a gold line opens underneath, then a light passes
 /// across the name every few seconds and the X glows softly.
 ///
@@ -34,12 +34,14 @@ class AnimatedLogo extends StatefulWidget {
 }
 
 class _AnimatedLogoState extends State<AnimatedLogo> with TickerProviderStateMixin {
-  late final AnimationController _in = AnimationController(vsync: this, duration: AnimatedLogo.intro);
-  late final AnimationController _loop = AnimationController(vsync: this, duration: const Duration(seconds: 6));
+  late final AnimationController _in;
+  late final AnimationController _loop;
 
   @override
   void initState() {
     super.initState();
+    _loop = AnimationController(vsync: this, duration: const Duration(seconds: 6));
+    _in = AnimationController(vsync: this, duration: AnimatedLogo.intro);
     if (!widget.play) {
       _in.value = 1;
       return;
@@ -70,7 +72,8 @@ class _AnimatedLogoState extends State<AnimatedLogo> with TickerProviderStateMix
     final s = widget.size;
     final base = widget.onDark ? Colors.white : const Color(0xFF111827);
     const gold = Color(0xFFF7B84B);
-    const word = AppConfig.nameMain; // SOLEDAYO PRO
+    const word = AppConfig.nameMain; // SOLEDAYO (then the X, then PRO)
+    const end = AppConfig.nameEnd;
     return RepaintBoundary(
       child: AnimatedBuilder(
         animation: Listenable.merge([_in, _loop]),
@@ -95,6 +98,24 @@ class _AnimatedLogoState extends State<AnimatedLogo> with TickerProviderStateMix
                 child: Transform.translate(
                   offset: Offset(0, s * 0.45 * (1 - v)),
                   child: Text(ch, style: TextStyle(fontFamily: 'Poppins', fontSize: s, fontWeight: FontWeight.w300, color: base, height: 1.1)),
+                ),
+              ),
+            ));
+          }
+
+          // ---- "PRO" after the X: rises in last, a little smaller and bolder
+          final after = <Widget>[];
+          for (var i = 0; i < end.length; i++) {
+            final start = 0.5 + i * 0.05;
+            final v = _part(start, start + 0.3, Curves.easeOutBack);
+            final o = _part(start, start + 0.2);
+            after.add(Padding(
+              padding: EdgeInsets.only(right: i == end.length - 1 ? 0 : letterGap * 0.8),
+              child: Opacity(
+                opacity: o,
+                child: Transform.translate(
+                  offset: Offset(0, s * 0.45 * (1 - v)),
+                  child: Text(end[i], style: TextStyle(fontFamily: 'Poppins', fontSize: s * 0.82, fontWeight: FontWeight.w500, color: gold, height: 1.1)),
                 ),
               ),
             ));
@@ -143,6 +164,8 @@ class _AnimatedLogoState extends State<AnimatedLogo> with TickerProviderStateMix
             ...letters,
             SizedBox(width: s * 0.3),
             mark,
+            SizedBox(width: s * 0.12),
+            ...after,
           ]);
           final sweep = _loop.isAnimating ? (_loop.value * 4).clamp(0.0, 1.0) : (_in.value >= 1 ? 1.0 : _part(0.75, 1.0));
           if (sweep > 0 && sweep < 1) {
@@ -165,7 +188,7 @@ class _AnimatedLogoState extends State<AnimatedLogo> with TickerProviderStateMix
             ImageFiltered(enabled: blur > 0.2, imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur), child: name),
             SizedBox(height: s * 0.18),
             Container(
-              width: s * 6.5 * line,
+              width: s * 8.0 * line,
               height: math.max(1.5, s * 0.03),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(s),

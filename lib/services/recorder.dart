@@ -8,7 +8,7 @@ import '../core/storage.dart';
 import 'output_service.dart';
 
 /// Records the live output (the screen the main output window is on) to a video file in
-/// Movies › SOLEDAYO ProX, with sound from the computer's sound input (the mixer feed).
+/// Movies › SOLEDAYO Xpro, with sound from the computer's sound input (the mixer feed).
 ///
 /// Uses ffmpeg when it is installed (Homebrew: `brew install ffmpeg`), which gives an MP4 with sound;
 /// otherwise macOS's own `screencapture`, which gives a MOV. Either way macOS asks once for
@@ -96,7 +96,7 @@ class Recorder extends GetxService {
 
   Future<Directory> _folder() async {
     final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? '.';
-    final d = Directory('$home/Movies/SOLEDAYO ProX');
+    final d = Directory('$home/Movies/SOLEDAYO Xpro');
     await d.create(recursive: true);
     return d;
   }

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/config.dart';
 
-/// "SOLEDAYO X": the name in light, wide capitals with the X in the brand colour.
+/// "SOLEDAYO X PRO": the name in light, wide capitals, the X in the brand colour, then PRO in gold.
 class Wordmark extends StatelessWidget {
   const Wordmark({super.key, this.size = 28, this.onDark = false, this.letterSpacing});
 
@@ -20,6 +20,7 @@ class Wordmark extends StatelessWidget {
         TextSpan(text: AppConfig.nameMain, style: TextStyle(fontWeight: FontWeight.w300, color: base, letterSpacing: spacing)),
         const TextSpan(text: ' '),
         WidgetSpan(alignment: PlaceholderAlignment.baseline, baseline: TextBaseline.alphabetic, child: XMark(size: size)),
+        TextSpan(text: AppConfig.nameEnd, style: TextStyle(fontWeight: FontWeight.w500, color: const Color(0xFFF7B84B), fontSize: size * 0.82, letterSpacing: spacing * 0.8)),
       ]),
       style: TextStyle(fontSize: size, fontFamily: 'Poppins'),
     );

@@ -37,9 +37,9 @@ class Programme {
 
 /// The church account on this laptop: the server, who is signed in, and what their roles allow.
 ///
-/// With no church server set up, ProX works as before and everything is allowed.
+/// With no church server set up, Xpro works as before and everything is allowed.
 /// With a server, the person must sign in, and each action checks their roles. The last sign-in is
-/// kept on the laptop, so ProX keeps working (with the same permissions) when the internet drops.
+/// kept on the laptop, so Xpro keeps working (with the same permissions) when the internet drops.
 class Account extends GetxService {
   static Account get to => Get.find();
 
@@ -214,9 +214,9 @@ class Account extends GetxService {
 
   static String _deviceName() {
     try {
-      return 'ProX on ${Platform.localHostname}';
+      return 'Xpro on ${Platform.localHostname}';
     } catch (_) {
-      return 'SOLEDAYO ProX';
+      return 'SOLEDAYO Xpro';
     }
   }
 }

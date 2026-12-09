@@ -215,11 +215,12 @@ class Annunciator extends StatefulWidget {
 }
 
 class _AnnunciatorState extends State<Annunciator> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+  late final AnimationController _a;
 
   @override
   void initState() {
     super.initState();
+    _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
     if (widget.blink) _a.repeat(reverse: true);
   }
 

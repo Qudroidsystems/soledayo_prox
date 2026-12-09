@@ -44,6 +44,9 @@ class MediaStore {
   /// The folder's full path (call [init] first).
   static String get dir => _dir ?? '';
 
+  /// Uses [path] as the media folder (tests).
+  static void useFolder(String path) => _dir = path;
+
   static Future<String> init() async {
     if (_dir != null) return _dir!;
     final support = await getApplicationSupportDirectory();

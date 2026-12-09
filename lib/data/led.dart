@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 /// LED wall & display management: big canvases split into zones, each showing its own content.
@@ -86,6 +84,9 @@ class LedZone {
     this.themeId,
     this.hidden = false,
     this.sound = false,
+    this.camera = '',
+    this.cameraName = '',
+    this.mirror = false,
   }) : items = items ?? [];
 
   String id;
@@ -130,6 +131,11 @@ class LedZone {
   /// Videos in this zone play with sound.
   bool sound;
 
+  /// Camera zones: the camera or capture card ('' = the Mac's default camera), its name, and flipped left to right.
+  String camera;
+  String cameraName;
+  bool mirror;
+
   Rect get rect => Rect.fromLTWH(x, y, w, h);
 
   Map<String, dynamic> toJson() => {
@@ -157,6 +163,9 @@ class LedZone {
         'themeId': themeId,
         'hidden': hidden,
         'sound': sound,
+        'camera': camera,
+        'cameraName': cameraName,
+        'mirror': mirror,
       };
 
   factory LedZone.fromJson(Map<String, dynamic> j) => LedZone(
@@ -184,6 +193,9 @@ class LedZone {
         themeId: j['themeId'] is num ? (j['themeId'] as num).toInt() : null,
         hidden: j['hidden'] == true,
         sound: j['sound'] == true,
+        camera: j['camera'] as String? ?? '',
+        cameraName: j['cameraName'] as String? ?? '',
+        mirror: j['mirror'] == true,
       );
 
   LedZone copy() => LedZone.fromJson(toJson());
@@ -284,10 +296,33 @@ class LedOutput {
     this.testPattern = false,
     this.cabinetW = 0,
     this.cabinetH = 0,
+    this.rx = 0.0,
+    this.ry = 0.0,
+    this.rw = 1.0,
+    this.rh = 1.0,
   });
 
   String id;
   String name;
+
+  /// The part of the layout this output shows, as fractions of the layout canvas (0–1).
+  /// The whole canvas by default; a wide wall fed by two cables shows the left half on one
+  /// output (0, 0, 0.5, 1) and the right half on the other (0.5, 0, 0.5, 1).
+  double rx, ry, rw, rh;
+
+  Rect get region => Rect.fromLTWH(rx, ry, rw, rh);
+
+  bool get isPart => rx > 0.0001 || ry > 0.0001 || rw < 0.9999 || rh < 0.9999;
+
+  /// "Left half", "Part 2 of 3"… for the operator.
+  String get regionLabel {
+    if (!isPart) return 'Whole canvas';
+    if (rh > 0.999 && (rw - 0.5).abs() < 0.001) return rx < 0.25 ? 'Left half' : 'Right half';
+    if (rw > 0.999 && (rh - 0.5).abs() < 0.001) return ry < 0.25 ? 'Top half' : 'Bottom half';
+    final cols = (1 / rw).round(), rows = (1 / rh).round();
+    final n = (ry / rh).round() * cols + (rx / rw).round() + 1;
+    return 'Part $n of ${cols * rows}';
+  }
 
   /// The computer screen (cable) it opens on; null = the first spare screen.
   String? screenId;
@@ -334,6 +369,10 @@ class LedOutput {
         'testPattern': testPattern,
         'cabinetW': cabinetW,
         'cabinetH': cabinetH,
+        'rx': rx,
+        'ry': ry,
+        'rw': rw,
+        'rh': rh,
       };
 
   factory LedOutput.fromJson(Map<String, dynamic> j) => LedOutput(
@@ -350,7 +389,29 @@ class LedOutput {
         testPattern: j['testPattern'] == true,
         cabinetW: _int(j['cabinetW'], 0),
         cabinetH: _int(j['cabinetH'], 0),
+        rx: _dbl(j['rx'], 0).clamp(0.0, 0.99),
+        ry: _dbl(j['ry'], 0).clamp(0.0, 0.99),
+        rw: _dbl(j['rw'], 1).clamp(0.01, 1.0),
+        rh: _dbl(j['rh'], 1).clamp(0.01, 1.0),
       );
+
+  /// Splits one layout across [cols] × [rows] outputs (one per cable or processor input), each
+  /// [width] × [height] pixels, named "[name] 1", "[name] 2"… left to right, top to bottom.
+  static List<LedOutput> split({required String name, required String layoutId, required int cols, required int rows, required int width, required int height}) => [
+        for (var r = 0; r < rows; r++)
+          for (var c = 0; c < cols; c++)
+            LedOutput(
+              id: LedIds.next('o'),
+              name: '$name ${r * cols + c + 1}',
+              layoutId: layoutId,
+              width: width,
+              height: height,
+              rx: c / cols,
+              ry: r / rows,
+              rw: 1 / cols,
+              rh: 1 / rows,
+            ),
+      ];
 
   LedOutput copy() => LedOutput.fromJson(toJson());
 }
@@ -485,30 +546,7 @@ class LedSnapshot {
 
 /// Which item a cycling zone shows: every window works it out from the same start time,
 /// so all screens change together without being told each time.
-class LedTiming {
-  LedTiming._();
 
-  static String key(String layoutId, String zoneId) => '$layoutId/$zoneId';
-
-  /// The item showing at [nowMs] for a zone that started at [startMs].
-  static int index({required int startMs, required int nowMs, required int seconds, required int count}) {
-    if (count <= 1) return 0;
-    final period = math.max(1, seconds) * 1000;
-    final elapsed = nowMs - startMs;
-    final i = (elapsed / period).floor();
-    return ((i % count) + count) % count;
-  }
-
-  /// A start time that shows item [i] from [nowMs] on (for next / previous / jump).
-  static int startFor({required int i, required int nowMs, required int seconds}) => nowMs - i * math.max(1, seconds) * 1000;
-
-  /// Milliseconds until the next change.
-  static int untilNext({required int startMs, required int nowMs, required int seconds}) {
-    final period = math.max(1, seconds) * 1000;
-    final elapsed = nowMs - startMs;
-    return period - (((elapsed % period) + period) % period);
-  }
-}
 
 /// Short unique ids for layouts, zones and outputs.
 class LedIds {

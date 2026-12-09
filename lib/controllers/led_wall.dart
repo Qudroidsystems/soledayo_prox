@@ -7,6 +7,7 @@ import 'package:get/get.dart';
 import '../core/storage.dart';
 import '../data/bible.dart';
 import '../data/led.dart';
+import '../data/led_timing.dart';
 import '../services/output_service.dart';
 import 'account.dart';
 import 'presenter.dart';
@@ -162,6 +163,16 @@ class LedWall extends GetxService {
     return o;
   }
 
+  /// Adds one output per cable for a wall wider (or taller) than one cable can carry.
+  List<LedOutput> addSplitOutputs({required String name, required String layoutId, required int cols, required int rows, required int width, required int height}) {
+    if (!_may('outputs.manage', 'adding outputs')) return const [];
+    final list = LedOutput.split(name: name, layoutId: layoutId, cols: cols, rows: rows, width: width, height: height);
+    outputs.addAll(list);
+    if (list.isNotEmpty) selectedOutput.value = list.first.id;
+    _changed();
+    return list;
+  }
+
   void saveOutput(LedOutput o) {
     if (!_may('outputs.manage', 'changing outputs')) return;
     final i = outputs.indexWhere((x) => x.id == o.id);
@@ -239,6 +250,25 @@ class LedWall extends GetxService {
     if (!_may('led.control', 'changing the LED wall')) return;
     zoneStart[LedTiming.key(l.id, z.id)] = LedTiming.startFor(i: i, nowMs: DateTime.now().millisecondsSinceEpoch, seconds: z.seconds);
     _changed(save: false);
+  }
+
+  /// Adds an announcement to every announcements zone of every layout; returns how many zones got it.
+  int addAnnouncement(String title, String body, {String media = '', String mediaType = ''}) {
+    if (!_may('led.control', 'changing the LED wall')) return 0;
+    var n = 0;
+    for (final l in layouts) {
+      for (final z in l.zones) {
+        if (z.kind != ZoneKind.announcements) continue;
+        z.items.removeWhere((it) => it.title == title);
+        z.items.add(ZoneItem(title: title, body: body, media: media, mediaType: mediaType));
+        n++;
+      }
+    }
+    if (n > 0) {
+      layouts.refresh();
+      _changed();
+    }
+    return n;
   }
 
   /// Changes one zone of a layout (live outputs show the change at once).

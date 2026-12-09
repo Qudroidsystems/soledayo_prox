@@ -13,6 +13,8 @@ import '../../services/media_store.dart';
 import '../../services/presentation_import.dart';
 import '../../services/verse_listener.dart';
 import '../../services/song_follower.dart';
+import '../../services/connect_hub.dart';
+import 'ai_dialog.dart';
 import '../../widgets/cockpit_widgets.dart';
 import '../../widgets/motion.dart';
 import 'bible_panel.dart';
@@ -410,7 +412,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
 
 /// A list row that lights up under the mouse.
 class _Row extends StatefulWidget {
-  const _Row({required this.title, this.subtitle, this.leading, this.trailing, this.onTap, this.onDoubleTap, this.selected = false, this.maxLines = 1});
+  const _Row({required this.title, this.subtitle, this.leading, this.trailing, this.onTap, this.onDoubleTap, this.selected = false});
 
   final String title;
   final String? subtitle;
@@ -419,7 +421,6 @@ class _Row extends StatefulWidget {
   final VoidCallback? onTap;
   final VoidCallback? onDoubleTap;
   final bool selected;
-  final int maxLines;
 
   @override
   State<_Row> createState() => _RowState();
@@ -454,7 +455,7 @@ class _RowState extends State<_Row> {
             if (w.leading != null) ...[w.leading!, const SizedBox(width: 10)],
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(w.title, maxLines: w.maxLines, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontSize: 14, fontWeight: FontWeight.w500)),
+                Text(w.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontSize: 14, fontWeight: FontWeight.w500)),
                 if (w.subtitle != null && w.subtitle!.isNotEmpty)
                   Text(w.subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 12)),
               ]),
@@ -598,6 +599,23 @@ class _TileState extends State<_Tile> {
 class _ListenBar extends StatelessWidget {
   const _ListenBar();
 
+  /// A label and a small switch on one line; the label shortens with … if the panel is narrow.
+  static Widget _toggle(Cockpit k, {required String label, required String tip, required bool value, required ValueChanged<bool> onChanged, Color? color}) => Tooltip(
+        message: tip,
+        child: SizedBox(
+          height: 30,
+          child: Row(children: [
+            Expanded(
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: value ? (color ?? k.cyan) : k.muted, fontSize: 12)),
+            ),
+            SizedBox(
+              width: 44,
+              child: FittedBox(fit: BoxFit.contain, child: Switch(value: value, activeThumbColor: color, onChanged: onChanged)),
+            ),
+          ]),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final k = Cockpit.of(context);
@@ -624,32 +642,30 @@ class _ListenBar extends StatelessWidget {
               tooltip: 'Suggest the verses the preacher mentions or reads',
               onPressed: l.toggle,
             ),
+            const SizedBox(width: 8),
+            if (ConnectHub.to.aiEnabled.value)
+              CButton('AI', icon: Icons.auto_awesome_rounded, height: 32, color: k.cyan, tooltip: 'Find a passage, sermon notes to slides, sermon summary', onPressed: () => AiDialog.open(context)),
             const Spacer(),
-            Tooltip(
-              message: 'Show each suggestion in the slides straight away (never live)',
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text('Auto-preview', style: TextStyle(color: k.muted, fontSize: 12)),
-                Transform.scale(scale: 0.8, child: Switch(value: l.autoPreview.value, onChanged: (v) => l.autoPreview.value = v)),
-              ]),
-            ),
           ]),
-          Row(children: [
-            Tooltip(
-              message: 'Scripture follows the sermon: each verse the preacher gives goes straight to the screen',
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Transform.scale(scale: 0.8, child: Switch(value: l.autoLive.value, activeColor: k.red, onChanged: (v) => l.autoLive.value = v)),
-                Text('Verses go live', style: TextStyle(color: l.autoLive.value ? k.red : k.muted, fontSize: 12)),
-              ]),
-            ),
-            const Spacer(),
-            Tooltip(
-              message: 'Lyrics follow the singing: the live song moves to the slide being sung',
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text(f.on.value && f.following.value.isNotEmpty ? 'Following · ${f.following.value}' : 'Follow singing', style: TextStyle(color: f.on.value ? k.green : k.muted, fontSize: 12)),
-                Transform.scale(scale: 0.8, child: Switch(value: f.on.value, onChanged: (v) => f.on.value = v)),
-              ]),
-            ),
-          ]),
+          const SizedBox(height: 4),
+          // One line per switch, so the labels never run into each other in a narrow panel.
+          _toggle(k,
+              label: 'Auto-preview',
+              tip: 'Show each suggestion in the slides straight away (never live)',
+              value: l.autoPreview.value,
+              onChanged: (v) => l.autoPreview.value = v),
+          _toggle(k,
+              label: 'Verses go live',
+              tip: 'Scripture follows the sermon: each verse the preacher gives goes straight to the screen',
+              value: l.autoLive.value,
+              color: k.red,
+              onChanged: (v) => l.autoLive.value = v),
+          _toggle(k,
+              label: f.on.value && f.following.value.isNotEmpty ? 'Following · ${f.following.value}' : 'Follow singing',
+              tip: 'Lyrics follow the singing: the live song moves to the slide being sung',
+              value: f.on.value,
+              color: k.green,
+              onChanged: (v) => f.on.value = v),
           if (l.error.value != null)
             Padding(padding: const EdgeInsets.only(top: 6), child: Text(l.error.value!, style: TextStyle(color: k.red, fontSize: 12))),
           if (on && l.heard.value.isNotEmpty)

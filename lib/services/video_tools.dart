@@ -5,7 +5,7 @@ import 'package:media_kit/media_kit.dart';
 
 import 'media_store.dart';
 
-/// What ProX knows about one video: its length and the part to play (trimmed start / end).
+/// What Xpro knows about one video: its length and the part to play (trimmed start / end).
 class VideoMeta {
   const VideoMeta({this.durationMs = 0, this.inMs = 0, this.outMs = 0});
 

@@ -41,6 +41,7 @@ class VerseListener extends GetxService {
 
   bool _wanted = false;
   String _finalText = ''; // finished phrases of this session
+  final StringBuffer _transcript = StringBuffer();
   BibleRef? _context;
   final Map<String, int> _recent = {}; // label → when suggested (to avoid repeats)
   DateTime _lastQuoteCheck = DateTime.fromMillisecondsSinceEpoch(0);
@@ -55,7 +56,7 @@ class VerseListener extends GetxService {
         },
       );
       available.value = ok;
-      if (!ok) error.value = 'Speech recognition is not available. Allow the microphone and speech recognition for SOLEDAYO ProX in System Settings › Privacy & Security.';
+      if (!ok) error.value = 'Speech recognition is not available. Allow the microphone and speech recognition for SOLEDAYO Xpro in System Settings › Privacy & Security.';
       return ok;
     } catch (e) {
       error.value = 'Speech recognition could not start: $e';
@@ -114,7 +115,17 @@ class VerseListener extends GetxService {
   void _onResult(SpeechRecognitionResult r) {
     final words = r.recognizedWords;
     final text = '$_finalText $words';
-    if (r.finalResult) _finalText = _tail(text, 60);
+    if (r.finalResult) {
+      _finalText = _tail(text, 60);
+      _transcript.write('$words ');
+      // Keep the last part of a long service (about 60,000 letters, more than an hour of preaching).
+      if (_transcript.length > 70000) {
+        final keep = _transcript.toString().substring(_transcript.length - 60000);
+        _transcript
+          ..clear()
+          ..write(keep);
+      }
+    }
     heard.value = _tail(text, 30);
     onWords?.call(_tail(text, 16));
     _detect(_tail(text, 30), finished: r.finalResult);
@@ -155,6 +166,10 @@ class VerseListener extends GetxService {
     if (suggestions.length > 8) suggestions.removeRange(8, suggestions.length);
     onSuggestion?.call(v);
   }
+
+  /// Everything heard since listening started (for the AI sermon summary and passage help).
+  String get transcript => _transcript.toString().trim();
+  void clearTranscript() => _transcript.clear();
 
   void clear() {
     suggestions.clear();

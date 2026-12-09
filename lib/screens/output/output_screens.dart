@@ -127,6 +127,7 @@ class LedOutputScreen extends StatelessWidget {
                 sound: o.sound,
                 testPattern: o.testPattern,
                 cabinet: Size(o.cabinetW.toDouble(), o.cabinetH.toDouble()),
+                region: o.region,
               ),
             if (!c.connected.value)
               Positioned(right: 16, bottom: 12, child: Text('Waiting for the operator…', style: AppFonts.label(Colors.white38, size: 13))),

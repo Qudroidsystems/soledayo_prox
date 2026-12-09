@@ -8,7 +8,7 @@ import '../core/config.dart';
 import '../widgets/animated_logo.dart';
 import '../widgets/brand.dart';
 
-/// The opening when ProX starts: the logo animates in over a slow, dark glow, the dedication fades in,
+/// The opening when Xpro starts: the logo animates in over a slow, dark glow, the dedication fades in,
 /// then the operator's screen fades up. A click or any key skips it.
 class IntroScreen extends StatefulWidget {
   const IntroScreen({super.key});
@@ -18,13 +18,14 @@ class IntroScreen extends StatefulWidget {
 }
 
 class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStateMixin {
-  late final AnimationController _bg = AnimationController(vsync: this, duration: const Duration(milliseconds: 4200))..forward();
+  late final AnimationController _bg;
   Timer? _done;
   bool _leaving = false;
 
   @override
   void initState() {
     super.initState();
+    _bg = AnimationController(vsync: this, duration: const Duration(milliseconds: 4200))..forward();
     _done = Timer(const Duration(milliseconds: 4000), _go);
   }
 

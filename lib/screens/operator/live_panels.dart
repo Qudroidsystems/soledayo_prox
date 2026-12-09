@@ -10,10 +10,12 @@ import '../../data/models.dart';
 import '../../services/media_store.dart';
 import '../../widgets/cockpit_widgets.dart';
 import '../../widgets/motion.dart';
+import '../../widgets/camera_feed.dart';
 import '../../widgets/motion_background.dart';
 import '../../widgets/arrival_frame.dart';
 import '../../widgets/slide_view.dart';
 import 'song_editor.dart';
+import 'message_dialog.dart';
 import 'name_tag_dialog.dart';
 import 'template_gallery.dart';
 import 'theme_editor.dart';
@@ -58,7 +60,13 @@ class PreviewLivePanes extends StatelessWidget {
           trailing: Obx(() {
             p.version.value;
             final off = p.black.value ? 'BLACK' : (p.logo.value ? 'LOGO' : (p.clearText.value ? 'CLEAR' : null));
-            return CTag(off ?? 'ON AIR', color: off == null ? k.red : k.amber);
+            final tag = CTag(off ?? 'ON AIR', color: off == null ? k.red : k.amber);
+            if (p.liveBy.value.isEmpty) return tag;
+            return Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: Text('from ${p.liveBy.value}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 11))),
+              const SizedBox(width: 8),
+              tag,
+            ]);
           }),
           borderColor: k.red,
           padding: const EdgeInsets.all(12),
@@ -299,6 +307,15 @@ class ControlBar extends StatefulWidget {
 
 class _ControlBarState extends State<ControlBar> {
   final _message = TextEditingController();
+  List<CameraSource> _cams = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    CameraHub.list().then((c) {
+      if (mounted) setState(() => _cams = c);
+    });
+  }
 
   @override
   void dispose() {
@@ -314,9 +331,14 @@ class _ControlBarState extends State<ControlBar> {
       padding: const EdgeInsets.all(10),
       child: Obx(() {
         p.version.value;
-        final bgName = p.bgMedia.value.isEmpty
+        final bg = p.bgMedia.value;
+        final bgName = bg.isEmpty
             ? 'Theme background'
-            : (p.bgMedia.value.startsWith('motion:') ? MotionBackgrounds.nameOf(p.bgMedia.value) : _shortName(p.bgMedia.value));
+            : bg.startsWith('motion:')
+                ? MotionBackgrounds.nameOf(bg)
+                : bg.startsWith('camera:')
+                    ? 'Live camera${_cams.where((c) => 'camera:${c.id}' == bg).map((c) => ' · ${c.name}').join()}'
+                    : _shortName(bg);
         return Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
           CButton(p.clearText.value ? 'Show text' : 'Clear text', icon: Icons.text_fields_rounded, color: p.clearText.value ? k.amber : k.red, onPressed: p.toggleClearText),
           CButton('Clear background', icon: Icons.format_color_reset_outlined, color: p.clearBackground.value ? k.amber : null, onPressed: p.toggleClearBackground),
@@ -333,6 +355,8 @@ class _ControlBarState extends State<ControlBar> {
                 p.setBackgroundMedia(null);
               } else if (file.startsWith('motion:')) {
                 p.setBackgroundMotion(MotionBackgrounds.indexOf(file) ?? 0);
+              } else if (file.startsWith('camera:')) {
+                p.setBackgroundCamera(file.substring(7));
               } else {
                 for (final m in p.media) {
                   if (m.file == file) p.setBackgroundMedia(m);
@@ -341,6 +365,19 @@ class _ControlBarState extends State<ControlBar> {
             },
             itemBuilder: (_) => [
               PopupMenuItem(value: '', child: Text('Theme background', style: TextStyle(color: k.text, fontWeight: p.bgMedia.value.isEmpty ? FontWeight.w700 : FontWeight.w400))),
+              if (CameraHub.supported) ...[
+                const PopupMenuDivider(),
+                for (final c in _cams.isEmpty ? const [CameraSource('', 'Default camera')] : _cams)
+                  PopupMenuItem(
+                    value: 'camera:${c.id}',
+                    child: Row(children: [
+                      Icon(Icons.videocam_outlined, size: 18, color: k.red),
+                      const SizedBox(width: 8),
+                      Flexible(child: Text('Live camera · ${c.name}', overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text))),
+                      if (p.bgMedia.value == 'camera:${c.id}') ...[const SizedBox(width: 8), Icon(Icons.check_rounded, size: 16, color: k.green)],
+                    ]),
+                  ),
+              ],
               const PopupMenuDivider(),
               for (var i = 0; i < MotionBackgrounds.names.length; i++)
                 PopupMenuItem(
@@ -383,24 +420,71 @@ class _ControlBarState extends State<ControlBar> {
             const _VideoTransport(),
           ],
           Container(width: 1, height: 30, color: k.line),
+          // ---- messages: to the main screen (ticker, banner, alert), the stage display, or both
+          PopupMenuButton<String>(
+            tooltip: 'Where the message goes',
+            color: k.panel,
+            onSelected: (v) => p.setMessageLook(target: v),
+            itemBuilder: (_) => [
+              for (final (v, label, icon) in const [
+                ('screen', 'Main screen (congregation)', Icons.tv_rounded),
+                ('stage', 'Stage display (pulpit and band)', Icons.speaker_notes_outlined),
+                ('both', 'Both', Icons.call_split_rounded),
+              ])
+                CheckedPopupMenuItem(
+                  value: v,
+                  checked: p.messageTarget.value == v,
+                  child: Row(children: [
+                    Icon(icon, size: 18, color: k.muted),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: k.text),
+                      ),
+                    ),
+                  ]),
+                ),
+            ],
+            child: _MenuChip(
+              label: switch (p.messageTarget.value) { 'stage' => 'To stage', 'both' => 'To both', _ => 'To screen' },
+              leading: Icon(p.messageTarget.value == 'stage' ? Icons.speaker_notes_outlined : Icons.tv_rounded, size: 16, color: k.muted),
+            ),
+          ),
           SizedBox(
             width: 260,
             child: TextField(
               controller: _message,
               style: TextStyle(color: k.text),
-              onSubmitted: (v) => p.sendStageMessage(v),
+              onSubmitted: (v) {
+                p.sendMessage(v);
+                _message.clear();
+              },
               decoration: InputDecoration(
                 isDense: true,
-                hintText: p.stageMessage.value.isEmpty ? 'Message to the stage display…' : 'On stage: ${p.stageMessage.value}',
+                hintText: p.screenMessage.value.isNotEmpty
+                    ? 'On screen: ${p.screenMessage.value}'
+                    : (p.stageMessage.value.isNotEmpty ? 'On stage: ${p.stageMessage.value}' : (p.messageTarget.value == 'stage' ? 'Message to the stage display…' : 'Message on the screen…')),
                 prefixIcon: const Icon(Icons.campaign_outlined, size: 18),
               ),
             ),
           ),
-          CButton('Send', color: k.cyan, onPressed: () => p.sendStageMessage(_message.text)),
-          if (p.stageMessage.value.isNotEmpty)
-            CButton('Clear message', onPressed: () {
+          CButton('Send', color: k.cyan, onPressed: () {
+            p.sendMessage(_message.text);
+            _message.clear();
+          }),
+          IconButton(
+            tooltip: 'How screen messages look: ticker, banner or alert, colour, speed',
+            icon: Icon(Icons.tune_rounded, color: k.muted, size: 20),
+            onPressed: () => MessageDialog.open(context),
+          ),
+          if (p.screenMessage.value.isNotEmpty || p.stageMessage.value.isNotEmpty)
+            CButton('Clear message', color: k.amber, onPressed: () {
               _message.clear();
-              p.sendStageMessage('');
+              p.clearScreenMessage();
+              if (p.stageMessage.value.isNotEmpty) p.sendStageMessage('');
             }),
         ]);
       }),

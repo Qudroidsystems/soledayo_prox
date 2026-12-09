@@ -255,12 +255,13 @@ class _MessageBar extends StatefulWidget {
 }
 
 class _MessageBarState extends State<_MessageBar> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
+  late final AnimationController _c;
   int _flashes = 0;
 
   @override
   void initState() {
     super.initState();
+    _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
     _c.addStatusListener((s) {
       if (s == AnimationStatus.completed) {
         _c.reverse();

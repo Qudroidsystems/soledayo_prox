@@ -41,7 +41,7 @@ const String remotePageHtml = '''<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>SOLEDAYO ProX · Remote</title>
+<title>SOLEDAYO Xpro · Remote</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0A0E13;color:#E7EDF4;font-family:-apple-system,system-ui,Segoe UI,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
 .wrap{max-width:520px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:12px;min-height:100vh}
@@ -121,7 +121,7 @@ if (\$('pin').value) \$('go').click();
 /// Stage display for a TV at the pulpit or for the band: this slide, the next one, the clock and messages.
 const String stagePageHtml = '''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SOLEDAYO ProX · Stage</title>
+<title>SOLEDAYO Xpro · Stage</title>
 <style>
 html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-system,system-ui,Segoe UI,Roboto,sans-serif;overflow:hidden}
 .g{height:100vh;box-sizing:border-box;padding:2vh 2vw;display:grid;grid-template-columns:2fr 1fr;grid-template-rows:1fr auto auto;gap:1.6vh 1.4vw}
@@ -165,7 +165,7 @@ connect({role: 'stage', name: 'Browser stage display'}, (s) => {
 /// The main output in a browser (smart TV or an OBS browser source): background, pictures, videos and themed words.
 const String outputPageHtml = '''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SOLEDAYO ProX · Output</title>
+<title>SOLEDAYO Xpro · Output</title>
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Poppins,-apple-system,system-ui,sans-serif}
 .layer{position:fixed;inset:0;width:100%;height:100%}
@@ -249,7 +249,7 @@ setInterval(() => { if (last) draw(last); }, 3000); // keep videos in step
 /// (1920×1080) on top of the camera. Shows the words of the live slide in a band near the bottom.
 const String lowerThirdPageHtml = '''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SOLEDAYO ProX · Lower third</title>
+<title>SOLEDAYO Xpro · Lower third</title>
 <style>
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:Poppins,-apple-system,system-ui,sans-serif}
 #wrap{position:fixed;left:5vw;right:5vw;bottom:6vh;display:flex;flex-direction:column;align-items:flex-start;gap:1vh;transition:opacity .35s,transform .35s;opacity:0;transform:translateY(2vh)}

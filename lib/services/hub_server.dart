@@ -12,8 +12,11 @@ class HubClient {
   final WebSocket ws;
   final bool local;
 
-  /// output | stage | led | remote | viewer
+  /// output | stage | led | remote | operator | viewer
   String role = 'viewer';
+
+  /// Joined operators: what they may put live (see OperatorLanes).
+  String lane = 'all';
 
   /// LED output windows: which LED output they draw.
   String ledId = '';
@@ -34,10 +37,11 @@ class HubClient {
 ///  - http://…:4646/stage   stage display in any browser (pulpit TV, band monitor)
 ///  - http://…:4646/output  the main output in a browser (smart TV, OBS browser source)
 ///  - http://…:4646/lower   livestream lower third, see-through (OBS / vMix browser source; add ?timer for the countdown)
+///  - POST http://…:4646/upload?name=…   a second operator copies a picture or video here (needs the PIN)
 ///
 /// Windows on this laptop are trusted; phones must give the PIN before they can control anything.
 class HubServer {
-  HubServer({required this.port, required this.pin, required this.snapshot, required this.onCommand, this.onClientsChanged});
+  HubServer({required this.port, required this.pin, required this.snapshot, required this.onCommand, this.onClientsChanged, this.operatorExtra});
 
   final int port;
 
@@ -50,6 +54,9 @@ class HubServer {
   /// A command from a phone (or another controller): {cmd: next | prev | goto | item | clear | logo | black | message, …}.
   final void Function(Map<String, dynamic> cmd, HubClient from) onCommand;
 
+  /// Added to the state sent to joined operators (the live item's slides and theme).
+  final Map<String, dynamic> Function()? operatorExtra;
+
   /// Called whenever someone connects, identifies or leaves.
   final void Function(List<HubClient> clients)? onClientsChanged;
 
@@ -59,6 +66,9 @@ class HubServer {
   String? error;
 
   List<HubClient> get clients => _clients.values.toList();
+
+  /// The port actually opened (differs from [port] when 0 was asked for).
+  int get boundPort => _server?.port ?? port;
 
   Future<bool> start() async {
     try {
@@ -91,6 +101,10 @@ class HubServer {
         _clients[client.id] = client;
         ws.listen((data) => _onMessage(client, data), onDone: () => _drop(client), onError: (_) => _drop(client));
       } catch (_) {}
+      return;
+    }
+    if (path == '/upload' && req.method == 'POST') {
+      await _upload(req);
       return;
     }
     if (path.startsWith('/media/')) {
@@ -133,6 +147,11 @@ class HubServer {
     res.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
     res.headers.set(HttpHeaders.cacheControlHeader, 'max-age=3600');
     final length = await file.length();
+    if (req.method == 'HEAD') {
+      res.contentLength = length;
+      await res.close();
+      return;
+    }
     final range = req.headers.value(HttpHeaders.rangeHeader);
     final m = range == null ? null : RegExp(r'bytes=(\d*)-(\d*)').firstMatch(range);
     try {
@@ -151,6 +170,30 @@ class HubServer {
     await res.close();
   }
 
+  /// A second operator copies a picture or video into this laptop's media folder (same name).
+  Future<void> _upload(HttpRequest req) async {
+    final res = req.response;
+    final rel = req.uri.queryParameters['name'] ?? '';
+    final ok = (req.connectionInfo?.remoteAddress.isLoopback ?? false) || req.headers.value('x-prox-pin') == pin();
+    if (!ok || !MediaStore.isSafe(rel) || MediaStore.typeOf(rel).isEmpty) {
+      res.statusCode = ok ? HttpStatus.badRequest : HttpStatus.forbidden;
+      await req.drain<void>();
+      await res.close();
+      return;
+    }
+    try {
+      final f = MediaStore.fileOf(rel);
+      await f.parent.create(recursive: true);
+      final part = File('${f.path}.part');
+      await req.cast<List<int>>().pipe(part.openWrite());
+      await part.rename(f.path);
+      res.statusCode = HttpStatus.ok;
+    } catch (_) {
+      res.statusCode = HttpStatus.internalServerError;
+    }
+    await res.close();
+  }
+
   void _onMessage(HubClient c, dynamic data) {
     Map<String, dynamic> msg;
     try {
@@ -163,16 +206,18 @@ class HubServer {
         c.role = (msg['role'] as String?) ?? 'viewer';
         c.name = ((msg['name'] as String?) ?? '').trim();
         c.ledId = (msg['led'] as String?) ?? '';
-        if (c.role == 'remote') {
+        final needsPin = c.role == 'remote' || c.role == 'operator';
+        if (needsPin) {
           c.canControl = c.local || (msg['pin']?.toString() ?? '') == pin();
-          if (c.name.isEmpty) c.name = 'Phone';
+          if (c.name.isEmpty) c.name = c.role == 'operator' ? 'Operator' : 'Phone';
         }
-        c.send(jsonEncode({'type': 'auth', 'ok': c.role != 'remote' || c.canControl, 'canControl': c.canControl}));
-        if (c.role == 'remote' && !c.canControl) {
+        if (c.role == 'operator') c.lane = (msg['lane'] as String?) ?? 'all';
+        c.send(jsonEncode({'type': 'auth', 'ok': !needsPin || c.canControl, 'canControl': c.canControl}));
+        if (needsPin && !c.canControl) {
           Future<void>.delayed(const Duration(milliseconds: 300), () => c.ws.close());
           return;
         }
-        c.send(jsonEncode({'type': 'state', ...snapshot()}));
+        c.send(jsonEncode({'type': 'state', ...snapshot(), if (c.role == 'operator' && operatorExtra != null) 'op': operatorExtra!()}));
         onClientsChanged?.call(clients);
       case 'cmd':
         if (c.canControl) onCommand(msg, c);
@@ -188,10 +233,41 @@ class HubServer {
   /// Sends the current state to everyone who has said hello.
   void broadcast() {
     if (_clients.isEmpty) return;
-    final json = jsonEncode({'type': 'state', ...snapshot()});
+    final snap = snapshot();
+    final json = jsonEncode({'type': 'state', ...snap});
+    String? opJson;
     for (final c in _clients.values) {
-      if (c.role != 'remote' || c.canControl) c.send(json);
+      if (c.role == 'operator') {
+        if (!c.canControl) continue;
+        opJson ??= jsonEncode({'type': 'state', ...snap, if (operatorExtra != null) 'op': operatorExtra!()});
+        c.send(opJson);
+      } else if (c.role != 'remote' || c.canControl) {
+        c.send(json);
+      }
     }
+  }
+
+  /// A message for one client.
+  void sendTo(String id, Map<String, dynamic> msg) => _clients[id]?.send(jsonEncode(msg));
+
+  /// A message for every joined operator.
+  void sendToOperators(Map<String, dynamic> msg) {
+    final json = jsonEncode(msg);
+    for (final c in _clients.values) {
+      if (c.role == 'operator' && c.canControl) c.send(json);
+    }
+  }
+
+  /// Disconnects a joined operator or phone.
+  void remove(String id) {
+    final c = _clients[id];
+    if (c == null) return;
+    c.send(jsonEncode({'type': 'removed'}));
+    Future<void>.delayed(const Duration(milliseconds: 200), () {
+      try {
+        c.ws.close();
+      } catch (_) {}
+    });
   }
 
   /// The laptop's address on the church Wi-Fi, for "connect your phone".

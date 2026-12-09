@@ -86,7 +86,7 @@ class OutputService extends GetxService with WindowListener {
     // The console needs room: never smaller than 1180×720, and full size on a small first window.
     try {
       await windowManager.setMinimumSize(const Size(1180, 720));
-      await windowManager.setTitle('SOLEDAYO ProX');
+      await windowManager.setTitle('SOLEDAYO Xpro');
       final size = await windowManager.getSize();
       if (size.width < 1300 || size.height < 780) await windowManager.maximize();
     } catch (_) {}

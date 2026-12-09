@@ -177,7 +177,7 @@ class _SignInDialogState extends State<SignInDialog> {
       content: SizedBox(
         width: 420,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Sign in to use the church account: roles, the department app, chat. Without it, ProX works on this laptop as before.',
+          Text('Sign in to use the church account: roles, the department app, chat. Without it, Xpro works on this laptop as before.',
               style: TextStyle(color: k.muted, fontSize: 12)),
           const SizedBox(height: 12),
           Row(children: [

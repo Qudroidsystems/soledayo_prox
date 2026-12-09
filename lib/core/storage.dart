@@ -32,6 +32,10 @@ class Store {
   static const _nameTags = 'name_tags';
   static const _nameTagSeconds = 'name_tag_seconds';
   static const _recordAudio = 'record_audio';
+  static const _joinHost = 'join_host';
+  static const _joinName = 'join_name';
+  static const _joinLane = 'join_lane';
+  static const _operatorApprove = 'operator_approve';
   static const _bibleSecond = 'bible_second_version';
   static const _bibleParallel = 'bible_parallel_versions';
   static const _bibleLayout = 'bible_parallel_layout';
@@ -90,11 +94,33 @@ class Store {
 
   /// Seconds a name tag stays on the screen (0 = until hidden).
   static int get nameTagSeconds => _box.read<int>(_nameTagSeconds) ?? 10;
+
+  /// Screen messages: look, colour, label, speed, where they go, how long they stay, and recent ones (JSON).
+  static Map<String, dynamic> get messageLook {
+    final v = _box.read<Map>('message_look');
+    return v == null ? const {} : Map<String, dynamic>.from(v);
+  }
+
+  static Future<void> setMessageLook(Map<String, dynamic> v) => _box.write('message_look', v);
+  static List<String> get recentMessages => [for (final x in (_box.read<List>('recent_messages') ?? const [])) '$x'];
+  static Future<void> setRecentMessages(List<String> v) => _box.write('recent_messages', v);
   static Future<void> setNameTagSeconds(int v) => _box.write(_nameTagSeconds, v);
 
   /// Recordings include sound from the computer's sound input.
   static bool get recordAudio => _box.read<bool>(_recordAudio) ?? true;
   static Future<void> setRecordAudio(bool v) => _box.write(_recordAudio, v);
+
+  /// Several operators: the main laptop this one last joined, the name and part used.
+  static String get joinHost => _box.read<String>(_joinHost) ?? '';
+  static Future<void> setJoinHost(String v) => _box.write(_joinHost, v);
+  static String get joinName => _box.read<String>(_joinName) ?? '';
+  static Future<void> setJoinName(String v) => _box.write(_joinName, v);
+  static String get joinLane => _box.read<String>(_joinLane) ?? 'all';
+  static Future<void> setJoinLane(String v) => _box.write(_joinLane, v);
+
+  /// On the main laptop: joined operators wait for approval before their items go live.
+  static bool get operatorApprove => _box.read<bool>(_operatorApprove) ?? false;
+  static Future<void> setOperatorApprove(bool v) => _box.write(_operatorApprove, v);
 
   /// LED wall layouts and outputs (JSON, see LedWall).
   static String? get ledData => _box.read<String>(_led);

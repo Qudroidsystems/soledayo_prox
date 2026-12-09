@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-/// What SOLEDAYO X is timing right now, as seen from ProX.
+/// What SOLEDAYO X is timing right now, as seen from Xpro.
 class LinkedTimer {
   const LinkedTimer({
     required this.title,
@@ -57,7 +57,7 @@ class FoundTimer {
 ///  - finds it by itself: SOLEDAYO X announces itself on UDP port 4547 (same laptop or the church Wi-Fi)
 ///  - follows its timer: segment, time left, what is next, warning colours
 ///  - controls it when allowed: on the same laptop always; from another computer with SOLEDAYO X's PIN
-///  - can load ProX's service order into it as the rundown, and pass on stage messages
+///  - can load Xpro's service order into it as the rundown, and pass on stage messages
 class TimerLink {
   TimerLink({required this.onChange});
 
@@ -131,7 +131,7 @@ class TimerLink {
         } catch (_) {}
       });
     } catch (_) {
-      // Port in use (another ProX?): typing the address still works.
+      // Port in use (another Xpro?): typing the address still works.
     }
   }
 
@@ -157,7 +157,7 @@ class TimerLink {
     try {
       final ws = await WebSocket.connect('ws://$target:$p').timeout(const Duration(seconds: 3));
       _ws = ws;
-      ws.add(jsonEncode({'type': 'hello', 'role': 'controller', 'name': 'SOLEDAYO ProX', if (pin.isNotEmpty) 'pin': pin}));
+      ws.add(jsonEncode({'type': 'hello', 'role': 'controller', 'name': 'SOLEDAYO Xpro', if (pin.isNotEmpty) 'pin': pin}));
       connected = true;
       connectedTo = target == '127.0.0.1' ? 'this laptop' : target;
       onChange();

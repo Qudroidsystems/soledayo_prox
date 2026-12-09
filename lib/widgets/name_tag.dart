@@ -31,7 +31,7 @@ class NameTagLayer extends StatefulWidget {
 }
 
 class _NameTagLayerState extends State<NameTagLayer> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100), reverseDuration: const Duration(milliseconds: 500));
+  late final AnimationController _c;
 
   // What is drawn: kept while it slides away after the name is cleared.
   String _name = '', _title = '', _style = 'gold';
@@ -39,6 +39,7 @@ class _NameTagLayerState extends State<NameTagLayer> with SingleTickerProviderSt
   @override
   void initState() {
     super.initState();
+    _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100), reverseDuration: const Duration(milliseconds: 500));
     _take();
     if (_name.isEmpty) return;
     if (widget.animate) {

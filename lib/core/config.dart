@@ -1,13 +1,14 @@
 import 'dart:io';
 
-/// App-wide settings for SOLEDAYO ProX.
+/// App-wide settings for SOLEDAYO Xpro.
 class AppConfig {
   AppConfig._();
 
-  static const String appName = 'SOLEDAYO ProX';
+  static const String appName = 'SOLEDAYO Xpro';
 
-  /// The wordmark: "SOLEDAYO PRO" in light capitals, then the gold X.
-  static const String nameMain = 'SOLEDAYO PRO';
+  /// The wordmark: "SOLEDAYO" in light capitals, the gold X, then "PRO".
+  static const String nameMain = 'SOLEDAYO';
+  static const String nameEnd = 'PRO';
 
   static const String vendor = 'Qudroid Systems'; // developed by
   static const String owner = 'THE EXPRESSION CHURCH'; // owned by
@@ -15,6 +16,13 @@ class AppConfig {
   static const String portrait = 'assets/images/soledayo_portrait.png';
   static const String portraitOnDark = 'assets/images/soledayo_portrait_on_dark.png';
   static const String version = '0.1.0';
+
+  /// The SOLEDAYO Xpro website that sells and checks licences (for example https://xpro.example.com).
+  /// Set when building: --dart-define=XPRO_LICENSE_URL=https://… --dart-define=XPRO_PUBLIC_KEY=…
+  static const String licenseUrl = String.fromEnvironment('XPRO_LICENSE_URL');
+
+  /// The website's public key (php artisan xpro:public-key). Only the website can make licences it accepts.
+  static const String licensePublicKey = String.fromEnvironment('XPRO_PUBLIC_KEY');
 
   /// Port for phones / stage displays / browsers on the church Wi-Fi (SOLEDAYO X uses 4545).
   static const int port = int.fromEnvironment('PROX_PORT', defaultValue: 4646);

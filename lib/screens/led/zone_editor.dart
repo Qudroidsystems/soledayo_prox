@@ -7,6 +7,7 @@ import '../../data/led.dart';
 import '../../services/media_store.dart';
 import '../../widgets/motion.dart';
 import 'led_common.dart';
+import '../../widgets/camera_feed.dart';
 import '../../widgets/motion_background.dart';
 
 /// Edits what one zone shows: announcements, playlist pictures and videos, a Bible verse, ticker text,
@@ -30,10 +31,16 @@ class _ZoneEditorState extends State<ZoneEditor> {
   late final TextEditingController _ticker = TextEditingController(text: z.text);
   late final TextEditingController _ref = TextEditingController(text: z.reference.split(' · ').first);
   final List<(TextEditingController, TextEditingController)> _cards = [];
+  List<CameraSource> _cams = const [];
 
   @override
   void initState() {
     super.initState();
+    if (z.kind == ZoneKind.camera) {
+      CameraHub.list().then((c) {
+        if (mounted) setState(() => _cams = c);
+      });
+    }
     if (z.kind == ZoneKind.announcements) {
       for (final it in z.items) {
         _cards.add((TextEditingController(text: it.title), TextEditingController(text: it.body)));
@@ -241,7 +248,48 @@ class _ZoneEditorState extends State<ZoneEditor> {
       case ZoneKind.camera:
         return [
           const SectionTitle('Camera'),
-          Text('Live cameras and capture cards come in part 2. The zone shows a placeholder until then.', style: TextStyle(color: k.muted, fontSize: 12)),
+          DropdownButtonFormField<String>(
+            key: ValueKey('cam-${_cams.length}'),
+            initialValue: _cams.any((c) => c.id == z.camera) ? z.camera : '',
+            dropdownColor: k.panel,
+            isExpanded: true,
+            decoration: const InputDecoration(isDense: true, labelText: 'Camera or capture card'),
+            items: [
+              DropdownMenuItem(value: '', child: Text('The Mac\'s default camera', style: TextStyle(color: k.text))),
+              for (final c in _cams) DropdownMenuItem(value: c.id, child: Text(c.name, style: TextStyle(color: k.text))),
+            ],
+            onChanged: (v) => setState(() {
+              z.camera = v ?? '';
+              z.cameraName = '';
+              for (final c in _cams) {
+                if (c.id == z.camera) z.cameraName = c.name;
+              }
+            }),
+          ),
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, children: [
+            for (final (f, label) in const [('cover', 'Fill the zone'), ('contain', 'Whole picture'), ('fill', 'Stretch')])
+              ChoiceChip(label: Text(label), selected: z.fit == f, onSelected: (_) => setState(() => z.fit = f)),
+            FilterChip(label: const Text('Mirror'), selected: z.mirror, onSelected: (v) => setState(() => z.mirror = v)),
+          ]),
+          const SizedBox(height: 8),
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: CameraFeed(
+                device: z.camera,
+                name: z.cameraName.isEmpty ? 'Default camera' : z.cameraName,
+                fit: z.fit == 'contain' ? BoxFit.contain : (z.fit == 'fill' ? BoxFit.fill : BoxFit.cover),
+                mirror: z.mirror,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text('Cameras, USB cameras and capture cards (Blackmagic, Elgato, HDMI to USB) appear here. '
+              'One camera per output window: other camera zones in the same window show the same camera. '
+              'The first time, macOS asks to allow the camera (System Settings › Privacy & Security › Camera).',
+              style: TextStyle(color: k.muted, fontSize: 11)),
         ];
     }
   }

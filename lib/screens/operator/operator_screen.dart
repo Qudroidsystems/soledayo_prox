@@ -12,6 +12,8 @@ import '../../core/config.dart';
 import '../../core/fonts.dart';
 import '../../core/storage.dart';
 import '../../services/output_service.dart';
+import '../../services/connect_hub.dart';
+import '../../services/operator_link.dart';
 import '../../services/recorder.dart';
 import '../../widgets/brand.dart';
 import '../../widgets/cockpit_widgets.dart';
@@ -20,7 +22,10 @@ import 'account_screens.dart';
 import 'library_panel.dart';
 import 'live_panels.dart';
 import 'schedule_panel.dart';
+import 'connect_dialog.dart';
+import 'operators_dialog.dart';
 import 'stage_designer.dart';
+import 'license_dialog.dart';
 
 /// The operator's console: library · schedule · preview / live · slides · controls.
 class OperatorScreen extends StatefulWidget {
@@ -214,8 +219,53 @@ class _TopBar extends StatelessWidget {
           );
         }),
         const SizedBox(width: 8),
+        Obx(() {
+          final link = OperatorLink.to;
+          final p = Presenter.to;
+          if (link.joined.value) {
+            return GestureDetector(
+              onTap: () => OperatorsDialog.open(context),
+              child: Tooltip(
+                message: link.status.value,
+                child: Annunciator(link.connected.value ? 'Joined · ${OperatorLanes.label(link.lane.value)}' : 'Reconnecting…',
+                    color: link.connected.value ? k.cyan : k.amber, blink: !link.connected.value),
+              ),
+            );
+          }
+          final n = p.operators.length;
+          final waiting = p.pendingLive.length;
+          return CButton(
+            waiting > 0 ? 'Operators · $waiting waiting' : (n > 0 ? 'Operators · $n' : 'Operators'),
+            icon: Icons.groups_2_outlined,
+            color: waiting > 0 ? k.amber : (n > 0 ? k.green : null),
+            filled: waiting > 0,
+            height: 36,
+            tooltip: 'Several operators: let other laptops join this one, or join another',
+            onPressed: () => OperatorsDialog.open(context),
+          );
+        }),
+        const SizedBox(width: 8),
+        Obx(() {
+          final c = ConnectHub.to;
+          if (!c.active) return const SizedBox.shrink();
+          final n = c.waiting.value, m = c.unread.value;
+          final label = n > 0 ? 'Connect · $n new' : (m > 0 ? 'Connect · $m message${m == 1 ? '' : 's'}' : 'Connect');
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: CButton(
+              label,
+              icon: Icons.phone_iphone_rounded,
+              color: n > 0 || m > 0 ? k.amber : null,
+              filled: n > 0,
+              height: 36,
+              tooltip: 'Songs and announcements from phones, and the team chat',
+              onPressed: () => ConnectDialog.open(context),
+            ),
+          );
+        }),
         const _RecordButton(),
         const SizedBox(width: 8),
+        const LicenseBadge(),
         const AccountChip(),
         const SizedBox(width: 4),
         PopupMenuButton<String>(
@@ -435,7 +485,7 @@ class _ClockState extends State<_Clock> {
   }
 }
 
-/// REC: records the live output to Movies › SOLEDAYO ProX. Right-click (or the arrow) for sound
+/// REC: records the live output to Movies › SOLEDAYO Xpro. Right-click (or the arrow) for sound
 /// and the recordings folder.
 class _RecordButton extends StatelessWidget {
   const _RecordButton();
@@ -453,7 +503,7 @@ class _RecordButton extends StatelessWidget {
           color: k.red,
           filled: on,
           height: 36,
-          tooltip: r.error.value.isNotEmpty ? r.error.value : (on ? 'Stop recording' : 'Record the live output to Movies › SOLEDAYO ProX'),
+          tooltip: r.error.value.isNotEmpty ? r.error.value : (on ? 'Stop recording' : 'Record the live output to Movies › SOLEDAYO Xpro'),
           onPressed: r.toggle,
         ),
         PopupMenuButton<String>(
