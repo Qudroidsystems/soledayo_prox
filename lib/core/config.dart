@@ -32,6 +32,9 @@ class AppConfig {
   /// In an output window: true when it is the stage display (else the main screen).
   static bool get isStageOutput => Platform.environment['PROX_OUTPUT'] == 'stage' || Platform.executableArguments.contains('--stage');
 
+  /// In an output window: true when it is the NDI output (main + lower third sent over the network).
+  static bool get isNdiOutput => Platform.environment['PROX_OUTPUT'] == 'ndi';
+
   /// In an output window: the LED output it draws ('' = not an LED output).
   static String get ledOutputId => Platform.environment['PROX_OUTPUT'] == 'led' ? (Platform.environment['PROX_LED'] ?? '') : '';
 }

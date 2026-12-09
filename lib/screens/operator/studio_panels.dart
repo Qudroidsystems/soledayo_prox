@@ -400,7 +400,7 @@ class StudioStatusBar extends StatelessWidget {
         return Row(children: [
           item(main ? 'Audience output on' : 'Audience output off', on: main),
           item(stage ? 'Stage display on' : 'Stage display off', on: stage),
-          item('NDI off'),
+          item(out.channel(OutputKind.ndi).status.value == OutputStatus.running ? 'NDI on' : 'NDI off', on: out.channel(OutputKind.ndi).status.value == OutputStatus.running),
           item(l.listening.value ? 'Transcribing' : 'Transcription off', icon: Icons.schedule_rounded, on: l.listening.value),
           item('${p.schedule.length} in queue'),
           Flexible(child: Text('Live: $liveLabel', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontSize: 11))),

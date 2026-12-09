@@ -159,6 +159,11 @@ class _TopBar extends StatelessWidget {
       height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Row(children: [
+        Tooltip(
+          message: 'SoleXpro',
+          child: Image.asset('assets/brand/solexpro-mark.png', width: 22, height: 22, filterQuality: FilterQuality.medium),
+        ),
+        const SizedBox(width: 7),
         const Wordmark(size: 14),
         const SizedBox(width: 18),
         const DocksMenu(),

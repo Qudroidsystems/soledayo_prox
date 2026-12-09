@@ -88,6 +88,11 @@ class OutputService extends GetxService with WindowListener {
     try {
       await windowManager.setMinimumSize(const Size(1180, 720));
       await windowManager.setTitle('SoleXpro');
+      // Linux: the window / taskbar icon (macOS and Windows take theirs from the app bundle).
+      if (Platform.isLinux) {
+        final icon = '${File(Platform.resolvedExecutable).parent.path}/data/flutter_assets/assets/brand/app_icon.png';
+        if (File(icon).existsSync()) await windowManager.setIcon(icon);
+      }
       final size = await windowManager.getSize();
       if (size.width < 1300 || size.height < 780) await windowManager.maximize();
     } catch (_) {}

@@ -21,6 +21,24 @@ class DisplayWindow {
     stdout.writeln('Display window starting (pid $pid)');
     await windowManager.ensureInitialized();
 
+    // The NDI output: a small monitor window on the laptop's own screen, never on the projector.
+    if (Platform.environment['PROX_OUTPUT'] == 'ndi') {
+      screenLabel = 'NDI output';
+      onOwnScreen = false;
+      const ndiOptions = WindowOptions(
+        title: 'SoleXpro — NDI output',
+        backgroundColor: Color(0xFF101418),
+        size: Size(760, 300),
+        minimumSize: Size(560, 240),
+        titleBarStyle: TitleBarStyle.normal,
+      );
+      await windowManager.waitUntilReadyToShow(ndiOptions, () async {
+        await windowManager.show();
+        stdout.writeln('NDI window shown');
+      });
+      return;
+    }
+
     Display? target;
     var isPrimary = true;
     try {

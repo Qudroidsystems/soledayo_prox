@@ -88,6 +88,10 @@ class Store {
 
   static Future<void> setPin(String v) => _box.write(_pin, v);
 
+  /// NDI output on: opened again when SoleXpro starts.
+  static bool get ndiOn => _box.read<bool>('ndi_on') ?? false;
+  static Future<void> setNdiOn(bool v) => _box.write('ndi_on', v);
+
   static int get background => _box.read<int>(_background) ?? 0;
   static Future<void> setBackground(int v) => _box.write(_background, v);
 

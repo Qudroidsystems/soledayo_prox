@@ -53,6 +53,7 @@ flutter:
 
   assets:
     - assets/logos/
+    - assets/brand/
     - assets/images/
     - assets/bible/
     - assets/bible/strongs/
