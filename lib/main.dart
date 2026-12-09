@@ -17,14 +17,13 @@ import 'services/output_service.dart';
 import 'services/verse_listener.dart';
 import 'services/crash_log.dart';
 import 'services/quit_guard.dart';
+import 'services/read_along.dart';
 import 'screens/operator/appearance_settings.dart';
 import 'services/song_follower.dart';
 import 'services/recorder.dart';
 import 'services/operator_link.dart';
 import 'services/connect_hub.dart';
 import 'data/models.dart';
-import 'core/storage.dart';
-import 'dart:async';
 
 /// SoleXpro — church presentation software (songs, Bible, media, multi-screen output).
 ///
@@ -45,9 +44,8 @@ Future<void> main(List<String> args) async {
     await DisplayWindow.setup();
     final stage = AppConfig.isStageOutput || args.contains('--stage');
     final led = AppConfig.ledOutputId;
-    final ndi = AppConfig.isNdiOutput;
-    Get.put(OutputClient(role: ndi ? 'ndi' : (led.isNotEmpty ? 'led' : (stage ? 'stage' : 'output')), name: DisplayWindow.screenLabel, ledId: led), permanent: true);
-    runApp(ProxApp(mode: mode, stage: stage, led: led.isNotEmpty, ndi: ndi));
+    Get.put(OutputClient(role: led.isNotEmpty ? 'led' : (stage ? 'stage' : 'output'), name: DisplayWindow.screenLabel, ledId: led), permanent: true);
+    runApp(ProxApp(mode: mode, stage: stage, led: led.isNotEmpty));
   } else {
     await Get.putAsync(() => LicenseService().start(), permanent: true); // free trial and licence (SoleXpro website)
     await Get.putAsync(() => OutputService().start(), permanent: true);
@@ -62,6 +60,9 @@ Future<void> main(List<String> args) async {
     // Lyrics follow the singing; scripture follows the sermon (auto-live).
     final follower = Get.put(SongFollower(), permanent: true);
     listener.onWords = follower.heard;
+    // The words on the screens light up as they are read or sung.
+    listener.onPhrase = ReadAlong.to.heard;
+    Presenter.to.followReading();
     listener.onSuggestion = (v) {
       final p = Presenter.to;
       final singing = follower.on.value && p.liveItem.value?.kind == ScheduleKind.song;
@@ -83,7 +84,6 @@ Future<void> main(List<String> args) async {
       if (listener.autoLive.value && !singing) p.showWordStudy(w.entry, live: true);
     };
     await Get.putAsync(() => Recorder().start(), permanent: true); // recording the live output
-    if (Store.ndiOn) unawaited(OutputService.to.open(OutputKind.ndi)); // NDI was on last time
 
     // SOLEDAYO Connect: songs and announcements from phones, team chat, phones following the service, AI help.
     final connect = await Get.putAsync(() => ConnectHub().start(), permanent: true);

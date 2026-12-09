@@ -16,6 +16,7 @@ import '../data/models.dart';
 import '../data/slide_theme.dart';
 import '../data/stage_layout.dart';
 import '../data/song_import.dart';
+import '../services/read_along.dart';
 import '../services/license_service.dart';
 import '../services/bible_store.dart';
 import '../services/hub_server.dart';
@@ -1708,7 +1709,30 @@ class Presenter extends GetxService {
       messageId: _messageId,
       stageLayout: stageLayout.value.toJson(),
       watermark: Get.isRegistered<LicenseService>() ? LicenseService.to.status.value.watermark : '',
+      readTo: _readTo(item, cur),
+      readColor: ReadAlong.to.color.value,
     );
+  }
+
+  /// How far the reader has got on the live slide (scripture and songs only), or -1.
+  int _readTo(ScheduleItem? item, SlideData? cur) {
+    final r = ReadAlong.to;
+    if (!r.enabled.value || cur == null || cur.text.trim().isEmpty) return -1;
+    if (item?.kind != ScheduleKind.scripture && item?.kind != ScheduleKind.song) return -1;
+    return r.isFor(cur.text) ? r.readTo.value : 0;
+  }
+
+  /// The screens follow the reader: push the live state again whenever another word is read.
+  void followReading() {
+    final r = ReadAlong.to;
+    // A new live slide: start following from its first word.
+    ever(version, (_) {
+      final cur = currentSlide;
+      r.setLiveText(cur?.text ?? '');
+    });
+    ever(r.readTo, (_) => _changed());
+    ever(r.enabled, (_) => _changed());
+    ever(r.color, (_) => _changed());
   }
 
   /// Short names for the phone's "jump to" buttons: V1, C, V2… verse numbers, or slide numbers.
@@ -1996,7 +2020,6 @@ class Presenter extends GetxService {
     for (final c in list) {
       if (c.role == 'output' && c.local) OutputService.to.markConnected(OutputKind.main);
       if (c.role == 'stage' && c.local) OutputService.to.markConnected(OutputKind.stage);
-      if (c.role == 'ndi' && c.local) OutputService.to.markConnected(OutputKind.ndi);
       if (c.role == 'led' && c.local && c.ledId.isNotEmpty) OutputService.to.markLedConnected(c.ledId);
       if (c.role == 'remote' && c.canControl && !before.contains(c.id)) _say('${c.name} connected as a remote');
       if (c.role == 'operator' && c.canControl && !before.contains(c.id)) _say('${c.name} joined as an operator (${OperatorLanes.label(c.lane)})');

@@ -85,6 +85,9 @@ class VerseListener extends GetxService {
   /// Called with the latest words heard (lyrics follow the singing).
   void Function(String words)? onWords;
 
+  /// Each phrase as it is heard (the whole phrase so far) and whether it is finished.
+  void Function(String phrase, bool isFinal)? onPhrase;
+
   /// Called with each new suggestion (the presenter shows it when auto-preview is on).
   void Function(DetectedVerse v)? onSuggestion;
 
@@ -322,6 +325,7 @@ class VerseListener extends GetxService {
     if (!isFinal) partial.value = words;
     heard.value = _tail(text, 30);
     onWords?.call(_tail(text, 16));
+    onPhrase?.call(words, isFinal);
     if (mode.value == 'songs') {
       _rankSongs(_tail(text, 20), finished: isFinal);
     } else {

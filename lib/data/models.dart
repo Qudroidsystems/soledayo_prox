@@ -422,6 +422,8 @@ class LiveState {
     this.messageSpeed = 2,
     this.messageId = 0,
     this.watermark = '',
+    this.readTo = -1,
+    this.readColor = 0,
   });
 
   final String text;
@@ -518,6 +520,12 @@ class LiveState {
   /// The licence mark on the screens: '' none, 'trial' small in a corner, 'expired' large.
   final String watermark;
 
+  /// Words of [text] already read aloud (highlighted on the screens); -1 = not following.
+  final int readTo;
+
+  /// Colour of the words already read (ARGB); 0 = the theme's accent.
+  final int readColor;
+
   /// How the stage display is arranged (StageLayout.toJson()).
   final Map<String, dynamic> stageLayout;
 
@@ -574,6 +582,8 @@ class LiveState {
     int? messageSpeed,
     int? messageId,
     String? watermark,
+    int? readTo,
+    int? readColor,
   }) =>
       LiveState(
         text: text ?? this.text,
@@ -623,6 +633,8 @@ class LiveState {
         messageSpeed: messageSpeed ?? this.messageSpeed,
         messageId: messageId ?? this.messageId,
         watermark: watermark ?? this.watermark,
+        readTo: readTo ?? this.readTo,
+        readColor: readColor ?? this.readColor,
       );
 
   Map<String, dynamic> toJson() => {
@@ -673,6 +685,8 @@ class LiveState {
         'messageSpeed': messageSpeed,
         'messageId': messageId,
         'watermark': watermark,
+        'readTo': readTo,
+        'readColor': readColor,
       };
 
   factory LiveState.fromJson(Map<String, dynamic> j) => LiveState(
@@ -723,6 +737,8 @@ class LiveState {
         messageSpeed: (j['messageSpeed'] as num?)?.toInt() ?? 2,
         messageId: (j['messageId'] as num?)?.toInt() ?? 0,
         watermark: j['watermark'] as String? ?? '',
+        readTo: (j['readTo'] as num?)?.toInt() ?? -1,
+        readColor: (j['readColor'] as num?)?.toInt() ?? 0,
       );
 }
 

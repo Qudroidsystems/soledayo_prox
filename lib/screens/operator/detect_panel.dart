@@ -10,6 +10,8 @@ import '../../data/scripture_matcher.dart';
 import '../../data/strongs.dart';
 import '../../services/song_follower.dart';
 import '../../services/verse_listener.dart';
+import '../../services/read_along.dart';
+import '../../widgets/animated_menu.dart';
 import '../../widgets/cockpit_widgets.dart';
 import 'studio_panels.dart';
 
@@ -120,6 +122,64 @@ class _DetectPanelState extends State<DetectPanel> {
               tooltip: 'The live song moves to the slide being sung',
               onTap: () => SongFollower.to.on.toggle(),
             ),
+          // The words on the screens light up as they are read or sung.
+          StudioChip(
+            label: 'Highlight words',
+            icon: Icons.format_color_text_rounded,
+            selected: ReadAlong.to.enabled.value,
+            tooltip: 'Colour the words on the screens as they are read (scripture) or sung (songs)',
+            onTap: () => ReadAlong.to.setEnabled(!ReadAlong.to.enabled.value),
+          ),
+          Builder(
+            builder: (anchor) => Tooltip(
+              message: 'Highlight colour',
+              child: GestureDetector(
+                onTap: () => showAnimatedMenu<int>(
+                  anchor: anchor,
+                  width: 220,
+                  builder: (context, close) {
+                    var i = 0;
+                    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      const MenuHeading('Highlight colour'),
+                      for (final (name, c) in _readColors)
+                        MenuItemRow(
+                          index: i++,
+                          title: name,
+                          checked: ReadAlong.to.color.value == c,
+                          leading: Container(
+                            width: 16,
+                            height: 16,
+                            decoration: BoxDecoration(shape: BoxShape.circle, color: c == 0 ? k.accent : Color(c), border: Border.all(color: Colors.white24)),
+                          ),
+                          onTap: () {
+                            ReadAlong.to.setColor(c);
+                            close(c);
+                          },
+                        ),
+                      const SizedBox(height: 4),
+                    ]);
+                  },
+                ),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(7), border: Border.all(color: k.edge)),
+                    alignment: Alignment.center,
+                    child: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: ReadAlong.to.color.value == 0 ? k.accent : Color(ReadAlong.to.color.value),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ]),
         AnimatedSize(
           duration: const Duration(milliseconds: 260),
@@ -484,6 +544,15 @@ class _Segment extends StatelessWidget {
 }
 
 /// A percentage that counts up or down to its new value.
+const _readColors = <(String, int)>[
+  ('Gold', 0xFFFFC14D),
+  ('Orange', 0xFFFF8A3D),
+  ('Sky blue', 0xFF5CC8FF),
+  ('Green', 0xFF4ADE80),
+  ('Pink', 0xFFFF6FAE),
+  ('Theme accent', 0),
+];
+
 class _Percent extends StatelessWidget {
   const _Percent(this.value, {required this.style});
 
