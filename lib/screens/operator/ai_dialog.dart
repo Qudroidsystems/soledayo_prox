@@ -165,7 +165,7 @@ class _AiDialogState extends State<AiDialog> with SingleTickerProviderStateMixin
         Container(
           margin: const EdgeInsets.only(bottom: 6),
           padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-          decoration: BoxDecoration(color: k.panel, borderRadius: BorderRadius.circular(8), border: Border.all(color: k.line)),
+          decoration: BoxDecoration(color: k.panel, borderRadius: BorderRadius.circular(8), border: Border.all(color: k.edge)),
           child: Row(children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -237,7 +237,7 @@ class _AiDialogState extends State<AiDialog> with SingleTickerProviderStateMixin
         const SizedBox(height: 12),
         Container(
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: k.panel, borderRadius: BorderRadius.circular(8), border: Border.all(color: k.line)),
+          decoration: BoxDecoration(color: k.panel, borderRadius: BorderRadius.circular(8), border: Border.all(color: k.edge)),
           child: SelectableText(_summaryText, style: TextStyle(color: k.text, fontSize: 13, height: 1.4)),
         ),
         const SizedBox(height: 8),

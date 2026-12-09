@@ -142,7 +142,7 @@ class _DetectPanelState extends State<DetectPanel> {
   }
 
   Widget _box(Cockpit k, String title, Widget trailing, Widget child) => Container(
-        decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(8), border: Border.all(color: k.line)),
+        decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(8), border: Border.all(color: k.edge)),
         padding: const EdgeInsets.all(10),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
@@ -368,7 +368,7 @@ class _Card extends StatelessWidget {
         onDoubleTap: onLive,
         child: Container(
           padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: k.line)),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: k.edge)),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             SizedBox(width: 22, child: Text('$rank', style: TextStyle(color: k.muted, fontSize: 12, fontWeight: FontWeight.w700))),
             Expanded(
@@ -417,7 +417,7 @@ class _WordCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(8), border: Border.all(color: k.text.withValues(alpha: 0.5))),
+      decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(8), border: Border.all(color: k.text.withValues(alpha: 0.5))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           CTag(greek ? 'GREEK' : 'HEBREW', color: k.text),
@@ -465,7 +465,7 @@ class _Segment extends StatelessWidget {
     return Container(
       height: 28,
       padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.line)),
+      decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.edge)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         for (final e in items.entries)
           GestureDetector(

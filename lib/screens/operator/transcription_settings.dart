@@ -59,7 +59,7 @@ class _TranscriptionSettingsState extends State<TranscriptionSettings> {
           Container(
             height: 34,
             padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.line)),
+            decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.edge)),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<T>(
                 value: items.containsKey(value) ? value : items.keys.first,

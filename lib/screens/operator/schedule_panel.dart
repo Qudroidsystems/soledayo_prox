@@ -172,12 +172,12 @@ class _ScheduleRowState extends State<_ScheduleRow> {
       ScheduleKind.media => k.amber,
       ScheduleKind.presentation => k.text,
     };
-    final border = w.live ? k.red : (w.selected ? k.brand : (k.apple ? Colors.transparent : k.line));
+    final border = w.live ? k.red : (w.selected ? k.brand : (k.apple ? Colors.transparent : k.edge));
     final bg = w.live
         ? k.red.withValues(alpha: 0.10)
         : w.selected
             ? k.cyan.withValues(alpha: 0.10)
-            : (_hover ? k.bezel : Colors.transparent);
+            : (_hover ? k.chip : Colors.transparent);
     return Appear(
       offset: 8,
       child: Padding(

@@ -251,7 +251,7 @@ class _AnnouncePanelState extends State<AnnouncePanel> {
             Container(
               height: 30,
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.line)),
+              decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.edge)),
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<T>(
                   value: items.containsKey(value) ? value : items.keys.first,
@@ -387,7 +387,7 @@ class StudioStatusBar extends StatelessWidget {
     return Container(
       height: 26,
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(border: Border(top: BorderSide(color: k.line))),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: k.edge))),
       child: Obx(() {
         p.version.value;
         final main = out.channel(OutputKind.main).status.value == OutputStatus.running;

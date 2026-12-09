@@ -5,6 +5,7 @@ import '../../controllers/bible_style.dart';
 import '../../controllers/presenter.dart';
 import '../../core/cockpit.dart';
 import '../../widgets/cockpit_widgets.dart';
+import '../../widgets/glass.dart';
 import '../../data/strongs.dart';
 import '../../services/file_chooser.dart';
 import '../../services/media_store.dart';
@@ -54,7 +55,6 @@ Future<void> showPopover(BuildContext anchor, {required double width, required W
     pageBuilder: (ctx, anim, __) {
       final size = MediaQuery.of(ctx).size;
       final left = at.dx.clamp(8.0, size.width - width - 8);
-      final k = Cockpit.of(ctx);
       return Stack(children: [
         Positioned(
           left: left,
@@ -62,17 +62,16 @@ Future<void> showPopover(BuildContext anchor, {required double width, required W
           child: _PopIn(
             animation: anim,
             origin: Alignment(((at.dx - left + 16) / width) * 2 - 1, -1),
+            child: Glass(
+            radius: 12,
             child: Material(
-            color: k.panel,
-            elevation: 12,
-            shadowColor: Colors.black,
-            borderRadius: BorderRadius.circular(10),
+            type: MaterialType.transparency,
             child: Container(
               width: width,
               constraints: BoxConstraints(maxHeight: size.height - at.dy.clamp(8.0, size.height - 120) - 12),
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: k.line)),
               child: SingleChildScrollView(padding: const EdgeInsets.all(14), child: content(ctx)),
             ),
+          ),
           ),
           ),
         ),
@@ -133,14 +132,14 @@ Widget _label(Cockpit k, String t, {String? value}) => Padding(
 
 Widget _badge(Cockpit k, String t) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(4), border: Border.all(color: k.line)),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(4), border: Border.all(color: k.edge)),
       child: Text(t, style: TextStyle(color: k.muted, fontSize: 10, fontWeight: FontWeight.w600)),
     );
 
 Widget _dropdown<T>(Cockpit k, T value, Map<T, String> items, ValueChanged<T> onChanged) => Container(
       height: 34,
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.line)),
+      decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.edge)),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(
           value: items.containsKey(value) ? value : items.keys.first,
@@ -157,7 +156,7 @@ Widget _dropdown<T>(Cockpit k, T value, Map<T, String> items, ValueChanged<T> on
 
 Widget _segments(Cockpit k, String value, Map<String, String> items, ValueChanged<String> onChanged) => Container(
       padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.line)),
+      decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.edge)),
       child: Row(children: [
         for (final e in items.entries)
           Expanded(
@@ -384,7 +383,7 @@ class _ColorStop extends StatelessWidget {
           ),
         ),
       ],
-      child: Container(width: 30, height: 30, decoration: BoxDecoration(color: Color(color), borderRadius: BorderRadius.circular(6), border: Border.all(color: k.line))),
+      child: Container(width: 30, height: 30, decoration: BoxDecoration(color: Color(color), borderRadius: BorderRadius.circular(6), border: Border.all(color: k.edge))),
     );
   }
 }
@@ -459,7 +458,7 @@ class _StrongsCardState extends State<_StrongsCard> {
     Widget box(String t, {bool italic = false}) => Container(
           width: double.infinity,
           padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.line)),
+          decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.edge)),
           child: Text(t, style: TextStyle(color: k.text, fontSize: 12.5, height: 1.35, fontStyle: italic ? FontStyle.italic : FontStyle.normal)),
         );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [

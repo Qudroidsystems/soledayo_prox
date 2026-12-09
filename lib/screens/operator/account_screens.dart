@@ -82,7 +82,7 @@ class AccountChip extends StatelessWidget {
         child: Container(
           height: 36,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(k.apple ? 10 : 8), border: Border.all(color: a.offline.value ? k.amber : (k.apple ? Colors.transparent : k.line))),
+          decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(k.apple ? 10 : 8), border: Border.all(color: a.offline.value ? k.amber : (k.apple ? Colors.transparent : k.edge))),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(a.offline.value ? Icons.cloud_off_rounded : Icons.verified_user_outlined, size: 16, color: a.offline.value ? k.amber : k.green),
             const SizedBox(width: 6),
@@ -413,7 +413,7 @@ class _AdminDialogState extends State<AdminDialog> {
                 child: CPanel(
                   padding: const EdgeInsets.all(10),
                   child: Row(children: [
-                    CircleAvatar(backgroundColor: k.bezel, child: Text(_initial(u['name'] as String?), style: TextStyle(color: k.text))),
+                    CircleAvatar(backgroundColor: k.chip, child: Text(_initial(u['name'] as String?), style: TextStyle(color: k.text))),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

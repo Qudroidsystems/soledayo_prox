@@ -17,6 +17,7 @@ import 'services/output_service.dart';
 import 'services/verse_listener.dart';
 import 'services/crash_log.dart';
 import 'services/quit_guard.dart';
+import 'screens/operator/appearance_settings.dart';
 import 'services/song_follower.dart';
 import 'services/recorder.dart';
 import 'services/operator_link.dart';
@@ -103,6 +104,7 @@ Future<void> main(List<String> args) async {
         clear: l.clearText || l.black || l.logo,
       );
     });
+    AppearanceSettings.applyMotion();
     runApp(ProxApp(mode: mode));
     QuitGuard.install();
   }

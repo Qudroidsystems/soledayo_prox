@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../core/cockpit.dart';
+import 'glass.dart';
 
 /// A dropdown that drops from its button: it unfolds downwards while it scales and fades in,
 /// and its rows arrive one after another (a short stagger). Closing runs it backwards, faster.
@@ -94,14 +95,11 @@ class _MenuRoute<T> extends PopupRoute<T> {
                   ..scaleByDouble(0.94 + 0.06 * drop.value, 0.86 + 0.14 * drop.value, 1.0, 1.0),
                 child: ClipRect(child: Align(alignment: Alignment.topCenter, heightFactor: open.value.clamp(0.0, 1.0), child: child)),
               ),
-              child: Material(
-                color: k.panel,
-                elevation: 18,
-                shadowColor: Colors.black.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(k.apple ? 14 : 10),
-                clipBehavior: Clip.antiAlias,
-                child: Container(
-                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(k.apple ? 14 : 10), border: Border.all(color: k.line)),
+              child: Glass(
+                radius: k.apple ? 14 : 10,
+                color: k.glass ? k.panel : null,
+                child: Material(
+                  type: MaterialType.transparency,
                   child: MenuStagger(animation: animation, child: Builder(builder: (c) => builder(c, close))),
                 ),
               ),

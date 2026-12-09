@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../core/cockpit.dart';
+import 'glass.dart';
 
 /// Messages at the bottom of the console: each one rises in with a little spring, stacks above
 /// the ones still showing, and slides away after a few seconds.
@@ -107,20 +108,23 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
           ),
           child: GestureDetector(
             onTap: _close,
-            child: Material(
-              color: k.isDark ? const Color(0xFF262626) : const Color(0xFF1A1A1A),
-              elevation: 12,
-              borderRadius: BorderRadius.circular(k.apple ? 14 : 10),
+            child: Glass(
+              radius: k.apple ? 14 : 10,
+              color: const Color(0xFF1C2333),
+              border: k.glass ? null : Colors.white.withValues(alpha: 0.08),
+              child: Material(
+              type: MaterialType.transparency,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 620),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.info_outline_rounded, size: 16, color: Colors.white70),
+                    Icon(Icons.info_outline_rounded, size: 16, color: Color.lerp(k.brand, Colors.white, 0.35)),
                     const SizedBox(width: 10),
                     Flexible(child: Text(widget.message, style: const TextStyle(color: Colors.white, fontSize: 13))),
                   ]),
                 ),
+              ),
               ),
             ),
           ),

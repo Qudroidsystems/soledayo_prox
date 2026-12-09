@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import 'fonts.dart';
+import 'storage.dart';
 import 'theme.dart';
 
 /// Colours and shape of the console, in six looks: Studio (slate with an indigo brand colour and orange for live; the default),
@@ -24,6 +25,8 @@ class Cockpit extends ThemeExtension<Cockpit> {
     this.radius = 10,
     this.mono = false,
     this.brandColor,
+    this.glass = false,
+    this.blur = 20,
   });
 
   /// Studio look: neutral Material surfaces (no colour tints); colour comes only from the accent and status colours.
@@ -31,6 +34,21 @@ class Cockpit extends ThemeExtension<Cockpit> {
 
   /// The brand colour: selection, tabs, toggles, focus (indigo in Studio, cyan in Cockpit, system blue in Apple).
   final Color? brandColor;
+
+  /// Glass look (Settings › Appearance): panels, bars, buttons and menus are frosted and see-through.
+  final bool glass;
+
+  /// How much glass blurs what is behind it.
+  final double blur;
+
+  /// A panel / bar / menu surface: solid, or see-through when [glass].
+  Color get surface => glass ? panel.withValues(alpha: isDark ? 0.52 : 0.62) : panel;
+
+  /// A button / field surface: solid, or a light frosted tint when [glass].
+  Color get chip => glass ? (isDark ? Colors.white.withValues(alpha: 0.07) : Colors.white.withValues(alpha: 0.55)) : bezel;
+
+  /// Edges: glass has a bright hairline, like light catching the rim.
+  Color get edge => glass ? Colors.white.withValues(alpha: isDark ? 0.12 : 0.65) : line;
   Color get brand => brandColor ?? cyan;
 
   /// Text / icons drawn on top of [brand].
@@ -191,7 +209,7 @@ class Cockpit extends ThemeExtension<Cockpit> {
       secondsLeft <= dangerAt ? red : (secondsLeft <= warnAt ? amber : green);
 
   @override
-  Cockpit copyWith({Color? bg, Color? panel, Color? text}) => Cockpit(
+  Cockpit copyWith({Color? bg, Color? panel, Color? text, Color? brandColor, bool? glass, double? blur, double? radius}) => Cockpit(
         bg: bg ?? this.bg,
         panel: panel ?? this.panel,
         bezel: bezel,
@@ -204,9 +222,11 @@ class Cockpit extends ThemeExtension<Cockpit> {
         red: red,
         isDark: isDark,
         apple: apple,
-        radius: radius,
+        radius: radius ?? this.radius,
         mono: mono,
-        brandColor: brandColor,
+        brandColor: brandColor ?? this.brandColor,
+        glass: glass ?? this.glass,
+        blur: blur ?? this.blur,
       );
 
   /// Colours blend smoothly when the user switches theme.
@@ -230,6 +250,8 @@ class Cockpit extends ThemeExtension<Cockpit> {
       radius: radius + (other.radius - radius) * t,
       mono: t < 0.5 ? mono : other.mono,
       brandColor: Color.lerp(brand, other.brand, t),
+      glass: t < 0.5 ? glass : other.glass,
+      blur: blur + (other.blur - blur) * t,
     );
   }
 
@@ -237,8 +259,20 @@ class Cockpit extends ThemeExtension<Cockpit> {
   static ThemeData theme(Brightness brightness) => themeNamed(brightness == Brightness.dark ? 'studio-dark' : 'studio-light');
 
   /// The whole app theme for one of [themeNames]. Also switches the console's label / number fonts.
-  static ThemeData themeNamed(String name) {
-    final c = byName(name);
+  ///
+  /// With [prefs] (the console), the user's Appearance settings are applied: glass, blur, brand
+  /// colour and corners. Output windows leave them out.
+  static ThemeData themeNamed(String name, {bool prefs = true}) {
+    var c = byName(name);
+    if (prefs) {
+      final brand = Store.brandColor;
+      c = c.copyWith(
+        glass: Store.uiStyle == 'glass',
+        blur: Store.glassBlur,
+        brandColor: brand == 0 ? null : Color(brand),
+        radius: switch (Store.corners) { 'compact' => 6.0, 'round' => c.apple ? 18.0 : 14.0, _ => c.radius },
+      );
+    }
     AppFonts.apple = c.apple;
     return c.apple ? _apple(c) : _cockpit(c);
   }

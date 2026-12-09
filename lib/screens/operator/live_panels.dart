@@ -263,7 +263,7 @@ class _SlideThumbState extends State<_SlideThumb> {
   Widget build(BuildContext context) {
     final k = Cockpit.of(context);
     final w = widget;
-    final ring = w.live ? k.red : (w.next ? k.cyan : (_hover ? k.muted : (k.apple ? Colors.transparent : k.line)));
+    final ring = w.live ? k.red : (w.next ? k.cyan : (_hover ? k.muted : (k.apple ? Colors.transparent : k.edge)));
     final gc = w.slide.hasMedia ? (w.slide.isVideo ? k.amber : k.muted) : groupColor(k, w.slide.group);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -287,7 +287,7 @@ class _SlideThumbState extends State<_SlideThumb> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(k.apple ? 10 : 8),
               border: Border.all(color: ring, width: w.live || w.next ? 3 : 1.5),
-              color: k.bezel,
+              color: k.chip,
               boxShadow: w.live ? [BoxShadow(color: k.red.withValues(alpha: 0.45), blurRadius: 14)] : const [],
             ),
             clipBehavior: Clip.antiAlias,
@@ -364,7 +364,7 @@ class _ControlBarState extends State<ControlBar> {
           CButton('Clear background', icon: Icons.format_color_reset_outlined, color: p.clearBackground.value ? k.amber : null, onPressed: p.toggleClearBackground),
           CButton('Logo', icon: Icons.church_outlined, color: p.logo.value ? k.amber : null, onPressed: p.toggleLogo),
           CButton('Black', icon: Icons.tv_off_outlined, color: p.black.value ? k.amber : null, onPressed: p.toggleBlack),
-          Container(width: 1, height: 30, color: k.line),
+          Container(width: 1, height: 30, color: k.edge),
 
           // ---- background layer
           PopupMenuButton<String>(
@@ -436,10 +436,10 @@ class _ControlBarState extends State<ControlBar> {
 
           // ---- video transport (only while a video is live)
           if (p.liveIsVideo) ...[
-            Container(width: 1, height: 30, color: k.line),
+            Container(width: 1, height: 30, color: k.edge),
             const _VideoTransport(),
           ],
-          Container(width: 1, height: 30, color: k.line),
+          Container(width: 1, height: 30, color: k.edge),
           // ---- messages: to the main screen (ticker, banner, alert), the stage display, or both
           PopupMenuButton<String>(
             tooltip: 'Where the message goes',
@@ -532,7 +532,7 @@ class _MenuChip extends StatelessWidget {
       height: height,
       constraints: const BoxConstraints(maxWidth: 240),
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(k.apple ? 10 : 8), border: Border.all(color: k.apple ? Colors.transparent : k.line)),
+      decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(k.apple ? 10 : 8), border: Border.all(color: k.apple ? Colors.transparent : k.edge)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         leading,
         const SizedBox(width: 8),
@@ -564,9 +564,9 @@ class _TimerChip extends StatelessWidget {
           height: 44,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: k.bezel,
+            color: k.chip,
             borderRadius: BorderRadius.circular(k.apple ? 10 : 8),
-            border: Border.all(color: state.hasTimer ? k.amber : (k.apple ? Colors.transparent : k.line)),
+            border: Border.all(color: state.hasTimer ? k.amber : (k.apple ? Colors.transparent : k.edge)),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.timer_outlined, size: 18, color: state.hasTimer ? k.amber : k.muted),

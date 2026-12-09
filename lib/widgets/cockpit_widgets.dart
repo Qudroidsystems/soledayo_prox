@@ -190,13 +190,13 @@ class _CButtonState extends State<CButton> {
     } else if (w.color != null && soft) {
       bg = tint.withValues(alpha: lift ? 0.18 : 0.10);
     } else {
-      bg = lift ? Color.lerp(c.bezel, c.text, c.isDark ? 0.07 : 0.04)! : c.bezel;
+      bg = lift ? Color.lerp(c.chip, c.text, c.isDark ? 0.07 : 0.04)! : c.chip;
     }
     final borderColor = c.apple && !coloured
         ? Colors.transparent
         : w.filled
             ? Colors.white.withValues(alpha: c.isDark ? 0.10 : 0.18)
-            : (w.color != null ? tint.withValues(alpha: soft ? (lift ? 0.7 : 0.45) : 1) : (lift ? c.muted.withValues(alpha: 0.6) : c.line));
+            : (w.color != null ? tint.withValues(alpha: soft ? (lift ? 0.7 : 0.45) : 1) : (lift ? c.muted.withValues(alpha: 0.6) : c.edge));
     final shadow = <BoxShadow>[
       if (w.filled && enabled) BoxShadow(color: tint.withValues(alpha: lift ? 0.42 : 0.22), blurRadius: lift ? 16 : 8, offset: const Offset(0, 3)),
       if (!w.filled && enabled && lift) BoxShadow(color: Colors.black.withValues(alpha: c.isDark ? 0.35 : 0.10), blurRadius: 10, offset: const Offset(0, 3)),
@@ -321,7 +321,7 @@ class _AnnunciatorState extends State<Annunciator> with SingleTickerProviderStat
           decoration: BoxDecoration(
             border: c.apple ? null : Border.all(color: widget.dim ? c.line : col),
             borderRadius: BorderRadius.circular(c.apple ? 20 : 6),
-            color: widget.dim ? (c.apple ? c.bezel : null) : col.withValues(alpha: (c.apple ? 0.14 : 0.08) * glow),
+            color: widget.dim ? (c.apple ? c.chip : null) : col.withValues(alpha: (c.apple ? 0.14 : 0.08) * glow),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Container(
@@ -506,7 +506,7 @@ class _SoftChipState extends State<SoftChip> {
       padding: w.padding ?? EdgeInsets.symmetric(horizontal: hasLabel ? 10 : 6),
       decoration: BoxDecoration(
         borderRadius: r,
-        color: on ? null : (lift ? Color.lerp(k.bezel, k.text, k.isDark ? 0.08 : 0.05) : k.bezel),
+        color: on ? null : (lift ? Color.lerp(k.chip, k.text, k.isDark ? 0.08 : 0.05) : k.chip),
         gradient: on
             ? LinearGradient(
                 colors: [Color.lerp(tint, Colors.white, lift ? 0.18 : 0.10)!, Color.lerp(tint, Colors.black, 0.08)!],
@@ -514,7 +514,7 @@ class _SoftChipState extends State<SoftChip> {
                 end: Alignment.bottomCenter,
               )
             : null,
-        border: Border.all(color: on ? Colors.white.withValues(alpha: k.isDark ? 0.12 : 0.2) : (lift ? k.muted.withValues(alpha: 0.5) : k.line)),
+        border: Border.all(color: on ? Colors.white.withValues(alpha: k.isDark ? 0.12 : 0.2) : (lift ? k.muted.withValues(alpha: 0.5) : k.edge)),
         boxShadow: [
           if (on && enabled) BoxShadow(color: tint.withValues(alpha: lift ? 0.45 : 0.28), blurRadius: lift ? 14 : 8, offset: const Offset(0, 2)),
           if (!on && lift) BoxShadow(color: Colors.black.withValues(alpha: k.isDark ? 0.3 : 0.08), blurRadius: 8, offset: const Offset(0, 2)),

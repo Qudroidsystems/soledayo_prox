@@ -212,7 +212,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
         const SizedBox(width: 4),
         Container(
           padding: const EdgeInsets.all(2),
-          decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.line)),
+          decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.edge)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [seg('auto', 'Auto'), seg('1', '1'), seg('2', '2'), seg('4', '4'), seg('6', '6')]),
         ),
         const Spacer(),
@@ -630,7 +630,7 @@ class _RowState extends State<_Row> {
   Widget build(BuildContext context) {
     final k = Cockpit.of(context);
     final w = widget;
-    final bg = w.selected ? k.brand.withValues(alpha: 0.14) : (_hover ? k.bezel : Colors.transparent);
+    final bg = w.selected ? k.brand.withValues(alpha: 0.14) : (_hover ? k.chip : Colors.transparent);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -646,7 +646,7 @@ class _RowState extends State<_Row> {
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(k.apple ? 9 : 7),
-            border: k.apple ? null : Border.all(color: w.selected ? k.brand : k.line),
+            border: k.apple ? null : Border.all(color: w.selected ? k.brand : k.edge),
           ),
           child: Row(children: [
             if (w.leading != null) ...[w.leading!, const SizedBox(width: 10)],
@@ -730,7 +730,7 @@ class _TileState extends State<_Tile> {
           ),
       ],
     );
-    final border = w.selected ? k.brand : (_hover ? k.muted : (k.apple ? Colors.transparent : k.line));
+    final border = w.selected ? k.brand : (_hover ? k.muted : (k.apple ? Colors.transparent : k.edge));
 
     final Widget content;
     if (w.horizontal) {
@@ -781,7 +781,7 @@ class _TileState extends State<_Tile> {
           duration: const Duration(milliseconds: 150),
           padding: const EdgeInsets.all(5),
           decoration: BoxDecoration(
-            color: w.selected ? k.brand.withValues(alpha: 0.12) : (_hover ? k.bezel : Colors.transparent),
+            color: w.selected ? k.brand.withValues(alpha: 0.12) : (_hover ? k.chip : Colors.transparent),
             borderRadius: BorderRadius.circular(k.apple ? 10 : 8),
             border: Border.all(color: border),
           ),
@@ -825,9 +825,9 @@ class ListenBar extends StatelessWidget {
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: on ? k.red.withValues(alpha: 0.08) : k.bezel,
+          color: on ? k.red.withValues(alpha: 0.08) : k.chip,
           borderRadius: BorderRadius.circular(k.apple ? 10 : 8),
-          border: Border.all(color: on ? k.red : (k.apple ? Colors.transparent : k.line)),
+          border: Border.all(color: on ? k.red : (k.apple ? Colors.transparent : k.edge)),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [

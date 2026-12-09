@@ -21,6 +21,7 @@ import '../../services/recorder.dart';
 import '../../widgets/brand.dart';
 import '../../widgets/cockpit_widgets.dart';
 import '../../widgets/animated_menu.dart';
+import '../../widgets/glass.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/toast.dart';
 import 'account_screens.dart';
@@ -29,6 +30,7 @@ import 'dock_view.dart';
 import 'message_dialog.dart';
 import 'studio_panels.dart';
 import 'transcription_settings.dart';
+import 'appearance_settings.dart';
 import 'operators_dialog.dart';
 import 'stage_designer.dart';
 import 'license_dialog.dart';
@@ -113,7 +115,15 @@ class _OperatorScreenState extends State<OperatorScreen> {
     final k = Cockpit.of(context);
     return Scaffold(
         backgroundColor: k.bg,
-        body: SafeArea(
+        body: Stack(children: [
+          // Glass look: soft colour behind the frosted panels.
+          Positioned.fill(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 500),
+              child: k.glass ? const AmbientBackdrop(key: ValueKey('glass')) : const SizedBox.shrink(key: ValueKey('solid')),
+            ),
+          ),
+          SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -126,6 +136,7 @@ class _OperatorScreenState extends State<OperatorScreen> {
             ]),
           ),
         ),
+        ]),
     );
   }
 }
@@ -140,19 +151,13 @@ class _TopBar extends StatelessWidget {
     final k = Cockpit.of(context);
     final p = Presenter.to;
     final out = OutputService.to;
-    return Container(
+    return Glass(
+      radius: k.radius,
+      border: k.apple && !k.isDark && !k.glass ? Colors.transparent : null,
+      clip: false,
+      child: Container(
       height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Color.lerp(k.panel, k.text, k.isDark ? 0.04 : 0.0)!, k.panel],
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-        ),
-        borderRadius: BorderRadius.circular(k.apple ? 12 : 10),
-        border: Border.all(color: k.apple && !k.isDark ? Colors.transparent : k.line),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: k.isDark ? 0.3 : 0.06), blurRadius: 16, offset: const Offset(0, 4))],
-      ),
       child: Row(children: [
         const Wordmark(size: 14),
         const SizedBox(width: 18),
@@ -185,6 +190,7 @@ class _TopBar extends StatelessWidget {
         const SizedBox(width: 8),
         _Clock(style: AppFonts.readout(k.muted, size: 12)),
       ]),
+    ),
     );
   }
 }
@@ -241,7 +247,7 @@ class _LiveBadgeState extends State<_LiveBadge> with SingleTickerProviderStateMi
             decoration: BoxDecoration(
               color: on ? k.accent : Colors.transparent,
               borderRadius: BorderRadius.circular(5),
-              border: Border.all(color: on ? k.accent : k.line),
+              border: Border.all(color: on ? k.accent : k.edge),
               boxShadow: on ? [BoxShadow(color: k.accent.withValues(alpha: 0.25 + 0.35 * t), blurRadius: 6 + 10 * t)] : const [],
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -557,9 +563,11 @@ class _MoreTools {
               const LicenseBadge(),
               const AccountChip(),
             ]),
-                Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Divider(height: 1, color: k.line)),
+                Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Divider(height: 1, color: k.edge)),
+                const AppearanceSettings(),
+                Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Divider(height: 1, color: k.edge)),
                 const TranscriptionSettings(),
-                Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Divider(height: 1, color: k.line)),
+                Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Divider(height: 1, color: k.edge)),
                 const _Diagnostics(),
               ]),
             );

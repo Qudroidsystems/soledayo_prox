@@ -176,7 +176,7 @@ class _ConnectDialogState extends State<ConnectDialog> {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: k.panel, borderRadius: BorderRadius.circular(10), border: Border.all(color: it.waiting ? k.amber : k.line)),
+      decoration: BoxDecoration(color: k.panel, borderRadius: BorderRadius.circular(10), border: Border.all(color: it.waiting ? k.amber : k.edge)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           CTag(tag.$1, color: tag.$2),
@@ -262,7 +262,7 @@ class _ConnectDialogState extends State<ConnectDialog> {
               Expanded(
                 child: Container(
                   padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: k.panel, borderRadius: BorderRadius.circular(10), border: Border.all(color: k.line)),
+                  decoration: BoxDecoration(color: k.panel, borderRadius: BorderRadius.circular(10), border: Border.all(color: k.edge)),
                   child: Obx(() {
                     final me = Account.to.name.value;
                     final list = hub.messages.reversed.toList();
@@ -279,7 +279,7 @@ class _ConnectDialogState extends State<ConnectDialog> {
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                             constraints: const BoxConstraints(maxWidth: 320),
                             decoration: BoxDecoration(
-                              color: m.urgent ? k.red.withValues(alpha: 0.15) : (mine ? k.amber.withValues(alpha: 0.15) : k.bezel),
+                              color: m.urgent ? k.red.withValues(alpha: 0.15) : (mine ? k.amber.withValues(alpha: 0.15) : k.chip),
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(color: m.urgent ? k.red : Colors.transparent),
                             ),

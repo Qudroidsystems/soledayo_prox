@@ -94,6 +94,23 @@ class Store {
   static String get font => _box.read<String>(_font) ?? 'Poppins';
   static Future<void> setFont(String v) => _box.write(_font, v);
 
+  // ---- Appearance (Settings › Appearance)
+  /// 'solid' or 'glass' (frosted, see-through panels and buttons).
+  static String get uiStyle => _box.read<String>('ui_style') ?? 'solid';
+  static Future<void> setUiStyle(String v) => _box.write('ui_style', v);
+  /// How strongly glass blurs what is behind it (4–40).
+  static double get glassBlur => (_box.read<num>('glass_blur') ?? 20).toDouble();
+  static Future<void> setGlassBlur(double v) => _box.write('glass_blur', v);
+  /// Brand colour chosen by the user (ARGB), or 0 for the theme's own.
+  static int get brandColor => _box.read<int>('brand_color') ?? 0;
+  static Future<void> setBrandColor(int v) => _box.write('brand_color', v);
+  /// 'compact' | 'standard' | 'round'.
+  static String get corners => _box.read<String>('ui_corners') ?? 'standard';
+  static Future<void> setCorners(String v) => _box.write('ui_corners', v);
+  /// 'full' | 'fast' | 'off'.
+  static String get motion => _box.read<String>('ui_motion') ?? 'full';
+  static Future<void> setMotion(String v) => _box.write('ui_motion', v);
+
   /// Show the small credit line (song title · author, or the Bible reference) under the text.
   static bool get showFooter => _box.read<bool>(_footer) ?? true;
   static Future<void> setShowFooter(bool v) => _box.write(_footer, v);

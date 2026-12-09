@@ -135,17 +135,17 @@ class _ThemeStudioState extends State<ThemeStudio> {
       backgroundColor: k.bg,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _topBar(k),
-        Divider(height: 1, color: k.line),
+        Divider(height: 1, color: k.edge),
         Expanded(
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             SizedBox(width: 270, child: _library(k)),
-            VerticalDivider(width: 1, color: k.line),
+            VerticalDivider(width: 1, color: k.edge),
             Expanded(child: _canvas(k)),
-            VerticalDivider(width: 1, color: k.line),
+            VerticalDivider(width: 1, color: k.edge),
             SizedBox(width: 360, child: _inspector(k)),
           ]),
         ),
-        Divider(height: 1, color: k.line),
+        Divider(height: 1, color: k.edge),
         _bottomBar(k),
       ]),
     );
@@ -219,7 +219,7 @@ class _ThemeStudioState extends State<ThemeStudio> {
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.all(2),
-          decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(7), border: Border.all(color: k.line)),
+          decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(7), border: Border.all(color: k.edge)),
           child: Row(children: [seg('all', 'All'), seg('presets', 'Presets'), seg('custom', 'Custom')]),
         ),
         const SizedBox(height: 8),
@@ -248,7 +248,7 @@ class _ThemeStudioState extends State<ThemeStudio> {
                     onTap: () => setState(() => _select(t)),
                     child: Container(
                       padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: on ? k.brand : k.line)),
+                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: on ? k.brand : k.edge)),
                       child: Row(children: [
                         SizedBox(
                           width: 72,
@@ -337,7 +337,7 @@ class _ThemeStudioState extends State<ThemeStudio> {
       ),
       Expanded(
         child: Container(
-          color: k.bezel,
+          color: k.chip,
           margin: const EdgeInsets.all(16),
           child: _zoom == 0
               ? Center(child: Padding(padding: const EdgeInsets.all(20), child: AspectRatio(aspectRatio: 16 / 9, child: slide)))
@@ -389,7 +389,7 @@ class _ThemeStudioState extends State<ThemeStudio> {
     final open = !_closed.contains(title);
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(color: k.panel, borderRadius: BorderRadius.circular(8), border: Border.all(color: k.line)),
+      decoration: BoxDecoration(color: k.panel, borderRadius: BorderRadius.circular(8), border: Border.all(color: k.edge)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         InkWell(
           onTap: () => setState(() => open ? _closed.add(title) : _closed.remove(title)),
@@ -492,7 +492,7 @@ class _ThemeStudioState extends State<ThemeStudio> {
         Expanded(child: Text('Capitals', style: TextStyle(color: k.text, fontSize: 12))),
         Switch(value: t.uppercase, onChanged: (v) => _edit(t.copyWith(uppercase: v))),
       ]),
-      Divider(color: k.line),
+      Divider(color: k.edge),
       Row(children: [
         Expanded(child: Text('Reference', style: TextStyle(color: k.text, fontSize: 12, fontWeight: FontWeight.w600))),
         Text('Show', style: TextStyle(color: k.muted, fontSize: 11)),
@@ -637,7 +637,7 @@ class _ThemeStudioState extends State<ThemeStudio> {
           const SizedBox(width: 8),
           Container(
             padding: const EdgeInsets.all(2),
-            decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(7), border: Border.all(color: k.line)),
+            decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(7), border: Border.all(color: k.edge)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               for (final e in items.entries)
                 InkWell(

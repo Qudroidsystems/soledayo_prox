@@ -213,7 +213,7 @@ class _BiblePanelState extends State<BiblePanel> {
                     onDoubleTap: () => p.showWordStudy(e, live: true),
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                      decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.line)),
+                      decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(6), border: Border.all(color: k.edge)),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         Text(e.lemma, style: TextStyle(color: k.text, fontSize: 14)),
                         const SizedBox(width: 6),
@@ -429,7 +429,7 @@ class _BiblePanelState extends State<BiblePanel> {
                       onTap: () => showTextAnimation(c),
                     ),
                   ),
-                  Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 8), color: k.line),
+                  Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 8), color: k.edge),
                   for (final v in versions) ...[
                     _VersionTab(abbr: v.abbr, name: v.name, selected: v.abbr.toUpperCase() == main.toUpperCase(), onTap: () => p.chooseBible(v.abbr)),
                     const SizedBox(width: 4),
@@ -773,7 +773,7 @@ class _Chip extends StatelessWidget {
     final k = Cockpit.of(context);
     return Pressable(
       child: Material(
-        color: hot ? k.cyan.withValues(alpha: 0.18) : k.bezel,
+        color: hot ? k.cyan.withValues(alpha: 0.18) : k.chip,
         borderRadius: BorderRadius.circular(k.apple ? 8 : 6),
         child: InkWell(
           borderRadius: BorderRadius.circular(k.apple ? 8 : 6),
@@ -784,7 +784,7 @@ class _Chip extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(k.apple ? 8 : 6),
-              border: Border.all(color: hot ? k.cyan : (k.apple ? Colors.transparent : k.line)),
+              border: Border.all(color: hot ? k.cyan : (k.apple ? Colors.transparent : k.edge)),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
               Flexible(
@@ -855,7 +855,7 @@ class _VerseRow extends StatelessWidget {
                                   cursor: SystemMouseCursors.click,
                                   child: Padding(
                                     padding: const EdgeInsets.only(left: 2),
-                                    child: Text(n, style: TextStyle(color: k.muted, fontSize: 9, fontWeight: FontWeight.w700, decoration: TextDecoration.underline, decorationColor: k.line)),
+                                    child: Text(n, style: TextStyle(color: k.muted, fontSize: 9, fontWeight: FontWeight.w700, decoration: TextDecoration.underline, decorationColor: k.edge)),
                                   ),
                                 ),
                               ),
@@ -1039,7 +1039,7 @@ class _VersionTab extends StatelessWidget {
           decoration: BoxDecoration(
             color: selected ? k.brand : Colors.transparent,
             borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: selected ? k.brand : k.line),
+            border: Border.all(color: selected ? k.brand : k.edge),
           ),
           child: Text(abbr, style: TextStyle(color: selected ? k.onBrand : k.text, fontSize: 11, fontWeight: FontWeight.w700)),
         ),

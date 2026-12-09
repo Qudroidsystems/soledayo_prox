@@ -110,7 +110,7 @@ class _TimerDialogState extends State<TimerDialog> {
               // ---- what shows now
               Container(
                 padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(10)),
+                decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(10)),
                 child: state.hasTimer
                     ? Row(children: [
                         Expanded(
@@ -213,7 +213,7 @@ class _TimerDialogState extends State<TimerDialog> {
                 // ---- the rundown, click to jump
                 Container(
                   constraints: const BoxConstraints(maxHeight: 160),
-                  decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(8)),
+                  decoration: BoxDecoration(color: k.chip, borderRadius: BorderRadius.circular(8)),
                   child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 4), children: [
                     for (var i = 0; i < link.timer!.segments.length; i++)
                       ListTile(

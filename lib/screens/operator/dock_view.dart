@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import '../../controllers/dock.dart';
 import '../../core/cockpit.dart';
 import '../../widgets/animated_menu.dart';
+import '../../widgets/glass.dart';
 import '../../widgets/cockpit_widgets.dart';
 import 'library_panel.dart';
 import 'detect_panel.dart';
@@ -106,14 +107,9 @@ class _SlotView extends StatelessWidget {
     final k = Cockpit.of(context);
     final d = DockController.to;
     final active = slot.panels[slot.active.clamp(0, slot.panels.length - 1)];
-    return Container(
-      decoration: BoxDecoration(
-        color: k.panel,
-        borderRadius: BorderRadius.circular(k.apple ? 12 : 10),
-        border: Border.all(color: k.apple && !k.isDark ? Colors.transparent : k.line),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: k.isDark ? 0.28 : 0.06), blurRadius: 14, offset: const Offset(0, 4))],
-      ),
-      clipBehavior: Clip.antiAlias,
+    return Glass(
+      radius: k.radius,
+      border: k.apple && !k.isDark && !k.glass ? Colors.transparent : null,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Container(
           height: 38,
@@ -121,11 +117,13 @@ class _SlotView extends StatelessWidget {
           decoration: BoxDecoration(
             // A faint sheen on the header, so each panel reads as a card.
             gradient: LinearGradient(
-              colors: [Color.lerp(k.panel, k.text, k.isDark ? 0.035 : 0.015)!, k.panel],
+              colors: k.glass
+                  ? [Colors.white.withValues(alpha: k.isDark ? 0.04 : 0.2), Colors.transparent]
+                  : [Color.lerp(k.panel, k.text, k.isDark ? 0.035 : 0.015)!, k.panel],
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
             ),
-            border: Border(bottom: BorderSide(color: slot.collapsed ? Colors.transparent : k.line)),
+            border: Border(bottom: BorderSide(color: slot.collapsed ? Colors.transparent : k.edge)),
           ),
           child: Row(children: [
             Expanded(
@@ -266,7 +264,7 @@ class _PanelMenu extends StatelessWidget {
                   ),
               ],
             ],
-            Staggered(index: i++, child: Divider(height: 10, color: k.line)),
+            Staggered(index: i++, child: Divider(height: 10, color: k.edge)),
             MenuItemRow(
               index: i++,
               title: locked ? 'Unlock layout' : 'Lock layout',
