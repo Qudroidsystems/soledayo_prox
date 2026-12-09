@@ -20,6 +20,7 @@ Widget _panelBody(String id) => switch (id) {
       'presentations' => const LibraryPanel(only: 'Slides'),
       'media' => const LibraryPanel(only: 'Media'),
       'output' => const OutputPanel(),
+      'controls' => const ScreenButtons(),
       'preview' => const SingleChildScrollView(child: PreviewPane()),
       'slides' => const SlideGrid(),
       'announce' => const AnnouncePanel(),

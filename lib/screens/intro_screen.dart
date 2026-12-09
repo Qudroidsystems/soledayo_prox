@@ -181,6 +181,6 @@ class _AppIconIn extends StatelessWidget {
             ),
           );
         },
-        child: Image.asset('assets/brand/app_icon.png', width: 128, height: 128, filterQuality: FilterQuality.high),
+        child: Image.asset('assets/brand/app_icon_mark.png', width: 128, height: 128, filterQuality: FilterQuality.high),
       );
 }

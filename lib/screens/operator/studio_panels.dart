@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
+import '../../controllers/dock.dart';
 import '../../controllers/presenter.dart';
 import '../../core/cockpit.dart';
 import '../../data/models.dart';
@@ -352,10 +353,15 @@ class OutputPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const SingleChildScrollView(
+    final d = DockController.to;
+    return SingleChildScrollView(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        LivePane(),
-        ControlBar(),
+        const LivePane(),
+        // The screen buttons move to their own panel when it is shown in DOCKS.
+        Obx(() {
+          d.version.value;
+          return ControlBar(screenButtons: !d.isShown('controls'));
+        }),
       ]),
     );
   }
@@ -400,7 +406,7 @@ class StudioStatusBar extends StatelessWidget {
         return Row(children: [
           item(main ? 'Audience output on' : 'Audience output off', on: main),
           item(stage ? 'Stage display on' : 'Stage display off', on: stage),
-          item(out.channel(OutputKind.ndi).status.value == OutputStatus.running ? 'NDI on' : 'NDI off', on: out.channel(OutputKind.ndi).status.value == OutputStatus.running),
+          item('NDI off'),
           item(l.listening.value ? 'Transcribing' : 'Transcription off', icon: Icons.schedule_rounded, on: l.listening.value),
           item('${p.schedule.length} in queue'),
           Flexible(child: Text('Live: $liveLabel', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontSize: 11))),

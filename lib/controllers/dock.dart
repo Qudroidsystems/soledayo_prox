@@ -57,6 +57,7 @@ class DockController extends GetxController {
     DockPanelInfo('songs', 'Songs', Icons.music_note_outlined, description: 'The song library'),
     DockPanelInfo('presentations', 'Presentations', Icons.slideshow_outlined, description: 'PowerPoint, Keynote and PDF'),
     DockPanelInfo('output', 'Output', Icons.connected_tv_rounded, description: 'What is on the screens now, and the screen controls'),
+    DockPanelInfo('controls', 'Screen controls', Icons.tune_rounded, description: 'Clear text, clear background, logo and black, on their own'),
     DockPanelInfo('preview', 'Preview', Icons.preview_outlined, description: 'The next slide'),
     DockPanelInfo('slides', 'Slides', Icons.view_module_outlined, description: 'The slides of the selected item'),
     DockPanelInfo('announce', 'Announce', Icons.campaign_outlined, description: 'Ticker, banner and alert messages'),
@@ -81,6 +82,7 @@ class DockController extends GetxController {
 
   /// Where a panel goes back to when it is shown again.
   static String homeSlot(String panel) {
+    if (panel == 'controls') return 'c'; // next to Output
     for (final s in defaultLayout()) {
       if (s.panels.contains(panel)) return s.id;
     }

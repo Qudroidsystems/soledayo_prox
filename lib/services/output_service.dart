@@ -30,7 +30,10 @@ enum OutputKind {
   main('Main output'),
 
   /// The confidence monitor at the pulpit / for the band.
-  stage('Stage display');
+  stage('Stage display'),
+
+  /// The main output and lower third sent over the network (vMix, OBS, Qudroid), from a small window.
+  ndi('NDI output');
 
   const OutputKind(this.label);
   final String label;
@@ -138,6 +141,7 @@ class OutputService extends GetxService with WindowListener {
   ScreenInfo? defaultScreen(OutputKind k) {
     final sec = secondaries;
     if (sec.isEmpty) return null;
+    if (k == OutputKind.ndi) return null; // its own small window on the laptop's screen
     if (k == OutputKind.stage && sec.length > 1) return sec[1];
     return sec.first;
   }
@@ -146,7 +150,7 @@ class OutputService extends GetxService with WindowListener {
   Future<void> open(OutputKind kind, {String? screenId}) async {
     final ch = channel(kind);
     if (ch.process != null) close(kind);
-    final target = screenId ?? ch.screenId.value ?? defaultScreen(kind)?.id ?? '';
+    final target = kind == OutputKind.ndi ? '' : (screenId ?? ch.screenId.value ?? defaultScreen(kind)?.id ?? '');
     await _launch(ch, target, {'PROX_OUTPUT': kind.name});
   }
 

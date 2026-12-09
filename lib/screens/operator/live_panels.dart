@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:get_storage/get_storage.dart';
 
 import '../../controllers/presenter.dart';
 import '../../core/cockpit.dart';
@@ -319,7 +320,10 @@ class _SlideThumbState extends State<_SlideThumb> {
 
 /// Bottom strip: clear / logo / black, the background layer, video controls, themes, and the stage message.
 class ControlBar extends StatefulWidget {
-  const ControlBar({super.key});
+  const ControlBar({super.key, this.screenButtons = true});
+
+  /// Clear text, clear background, logo and black. Left out when they have their own panel.
+  final bool screenButtons;
 
   @override
   State<ControlBar> createState() => _ControlBarState();
@@ -360,11 +364,10 @@ class _ControlBarState extends State<ControlBar> {
                     ? 'Live camera${_cams.where((c) => 'camera:${c.id}' == bg).map((c) => ' · ${c.name}').join()}'
                     : _shortName(bg);
         return Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          CButton(p.clearText.value ? 'Show text' : 'Clear text', icon: Icons.text_fields_rounded, color: p.clearText.value ? k.amber : k.red, onPressed: p.toggleClearText),
-          CButton('Clear background', icon: Icons.format_color_reset_outlined, color: p.clearBackground.value ? k.amber : null, onPressed: p.toggleClearBackground),
-          CButton('Logo', icon: Icons.church_outlined, color: p.logo.value ? k.amber : null, onPressed: p.toggleLogo),
-          CButton('Black', icon: Icons.tv_off_outlined, color: p.black.value ? k.amber : null, onPressed: p.toggleBlack),
-          Container(width: 1, height: 30, color: k.edge),
+          if (widget.screenButtons) ...[
+            ...ScreenButtons.buttons(context, ScreenButtons.size.value),
+            Container(width: 1, height: 30, color: k.edge),
+          ],
 
           // ---- background layer
           PopupMenuButton<String>(
@@ -765,5 +768,77 @@ class _VideoBarState extends State<_VideoBar> {
       ),
       SizedBox(width: 50, child: Text(len > 0 ? '-${_t(left)}' : '…', textAlign: TextAlign.right, style: AppFonts.readout(warn ? k.red : k.text, size: 12))),
     ]);
+  }
+}
+
+/// Clear text, clear background, logo and black: in the Output panel, or docked as their own
+/// "Screen controls" panel (DOCKS menu), in three sizes: full buttons, compact chips or icons only.
+class ScreenButtons extends StatelessWidget {
+  const ScreenButtons({super.key});
+
+  static final _box = GetStorage();
+
+  /// 'full' | 'compact' | 'icons'.
+  static final RxString size = (_box.read<String>('screen_buttons_size') ?? 'full').obs;
+
+  static void setSize(String v) {
+    size.value = v;
+    _box.write('screen_buttons_size', v);
+  }
+
+  static List<Widget> buttons(BuildContext context, String size) {
+    final k = Cockpit.of(context);
+    final p = Presenter.to;
+    final items = <(String, IconData, bool, Color?, VoidCallback, String)>[
+      (p.clearText.value ? 'Show text' : 'Clear text', Icons.text_fields_rounded, p.clearText.value, p.clearText.value ? k.amber : k.red, p.toggleClearText, 'Hide or show the words on the screens'),
+      ('Clear background', Icons.format_color_reset_outlined, p.clearBackground.value, p.clearBackground.value ? k.amber : null, p.toggleClearBackground, 'Hide or show the background'),
+      ('Logo', Icons.church_outlined, p.logo.value, p.logo.value ? k.amber : null, p.toggleLogo, 'Show the church logo (L)'),
+      ('Black', Icons.tv_off_outlined, p.black.value, p.black.value ? k.amber : null, p.toggleBlack, 'Blank the screens (B)'),
+    ];
+    return [
+      for (final (label, icon, on, color, tap, tip) in items)
+        switch (size) {
+          'icons' => SoftChip(icon: icon, selected: on, color: k.accent, onTap: tap, tooltip: '$label · $tip', height: 32, iconSize: 18),
+          'compact' => SoftChip(icon: icon, label: label, selected: on, color: k.accent, onTap: tap, tooltip: tip, height: 30),
+          _ => CButton(label, icon: icon, color: color, onPressed: tap, tooltip: tip),
+        },
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final p = Presenter.to;
+    return Obx(() {
+      p.version.value;
+      final s = size.value;
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text('Screens', style: TextStyle(color: k.muted, fontSize: 11.5, fontWeight: FontWeight.w600))),
+            for (final (v, icon, tip) in const [
+              ('full', Icons.view_agenda_outlined, 'Full buttons'),
+              ('compact', Icons.view_list_rounded, 'Compact'),
+              ('icons', Icons.apps_rounded, 'Icons only'),
+            ])
+              Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: SoftChip(icon: icon, selected: s == v, onTap: () => setSize(v), tooltip: tip, height: 24, iconSize: 14),
+              ),
+          ]),
+          const SizedBox(height: 8),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topLeft,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              child: Wrap(key: ValueKey(s), spacing: s == 'full' ? 8 : 6, runSpacing: s == 'full' ? 8 : 6, children: buttons(context, s)),
+            ),
+          ),
+        ]),
+      );
+    });
   }
 }
