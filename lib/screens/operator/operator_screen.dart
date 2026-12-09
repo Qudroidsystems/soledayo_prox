@@ -19,10 +19,10 @@ import '../../widgets/brand.dart';
 import '../../widgets/cockpit_widgets.dart';
 import '../../widgets/motion.dart';
 import 'account_screens.dart';
-import 'library_panel.dart';
-import 'live_panels.dart';
-import 'schedule_panel.dart';
 import 'connect_dialog.dart';
+import 'dock_view.dart';
+import 'message_dialog.dart';
+import 'studio_panels.dart';
 import 'operators_dialog.dart';
 import 'stage_designer.dart';
 import 'license_dialog.dart';
@@ -103,49 +103,13 @@ class _OperatorScreenState extends State<OperatorScreen> {
         backgroundColor: k.bg,
         body: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const _TopBar(),
-              Expanded(
-                child: LayoutBuilder(builder: (_, all) {
-                  // Library and schedule take about a fifth of the width each, within sensible limits,
-                  // and always leave at least 440 px for preview / live / slides.
-                  final w = all.maxWidth;
-                  var lib = (w * 0.22).clamp(240.0, 330.0);
-                  var sch = (w * 0.19).clamp(220.0, 300.0);
-                  final spare = w - 24 - 440;
-                  if (lib + sch > spare) {
-                    final each = (spare / 2).clamp(190.0, 330.0);
-                    lib = each;
-                    sch = each;
-                  }
-                  return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  SizedBox(width: lib, child: const LibraryPanel()),
-                  const SizedBox(width: 12),
-                  SizedBox(width: sch, child: const SchedulePanel()),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: LayoutBuilder(builder: (_, box) {
-                      // The preview / live panes keep 16:9 but never take more than 45% of the height.
-                      final paneHeight = (box.maxWidth - 12) / 2 * 9 / 16 + 80;
-                      final maxPanes = box.maxHeight * 0.45;
-                      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        SizedBox(
-                          height: paneHeight > maxPanes ? maxPanes : paneHeight,
-                          child: FittedBox(
-                            fit: BoxFit.contain,
-                            alignment: Alignment.topCenter,
-                            child: SizedBox(width: box.maxWidth, height: paneHeight, child: const PreviewLivePanes()),
-                          ),
-                        ),
-                        const Expanded(child: SlideGrid()),
-                        const ControlBar(),
-                      ]);
-                    }),
-                  ),
-                ]);
-                }),
-              ),
+              const SizedBox(height: 8),
+              const Expanded(child: DockArea()),
+              const SizedBox(height: 4),
+              const StudioStatusBar(),
               const Center(child: BrandFooter()),
             ]),
           ),
@@ -154,6 +118,8 @@ class _OperatorScreenState extends State<OperatorScreen> {
   }
 }
 
+/// The studio top bar: the name, DOCKS and the layout lock; the outputs in the middle;
+/// LIVE, LOGO, BLACK, alerts, settings and the theme on the right.
 class _TopBar extends StatelessWidget {
   const _TopBar();
 
@@ -161,137 +127,257 @@ class _TopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = Cockpit.of(context);
     final p = Presenter.to;
-    return CPanel(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+    final out = OutputService.to;
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(color: k.panel, borderRadius: BorderRadius.circular(8), border: Border.all(color: k.line)),
       child: Row(children: [
-        const Wordmark(size: 13),
-        const SizedBox(width: 20),
+        const Wordmark(size: 14),
+        const SizedBox(width: 18),
+        const DocksMenu(),
+        const SizedBox(width: 14),
         Flexible(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            const CLabel('Service'),
-            Obx(() => Text(p.serviceName.value,
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontWeight: FontWeight.w600, fontSize: 14))),
+          child: Obx(() => Text(p.serviceName.value, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 12))),
+        ),
+        Expanded(
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            const _OutputToggle(kind: OutputKind.main, label: 'Audience', icon: Icons.desktop_windows_outlined),
+            const _OutputToggle(kind: OutputKind.stage, label: 'Stage', icon: Icons.tv_outlined),
+            _BarIcon(label: 'NDI', icon: Icons.cast_outlined, tooltip: 'NDI output for livestream software: coming in a later update', onTap: null),
           ]),
         ),
-        const SizedBox(width: 20),
-        Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          const CLabel('Time'),
-          _Clock(style: AppFonts.readout(k.text, size: 15)),
-        ]),
-        const SizedBox(width: 12),
-        Expanded(
-          flex: 3,
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerRight,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-        const _OutputControl(kind: OutputKind.main),
-        const SizedBox(width: 8),
-        const _OutputControl(kind: OutputKind.stage),
-        const SizedBox(width: 8),
         Obx(() {
-          final r = p.remotes;
-          if (r.isEmpty) {
-            return CButton('Phone', icon: Icons.phone_iphone_rounded, height: 36, tooltip: 'Connect a phone remote', onPressed: () => _ConnectDialog.open(context));
-          }
-          final who = r.length == 1 ? r.first.name : '${r.length} phones';
-          return GestureDetector(
-            onTap: () => _ConnectDialog.open(context),
-            child: Tooltip(
-              message: p.lastRemote.value ?? 'Phones controlling the presentation',
-              child: Annunciator('Remote · $who', color: k.amber),
-            ),
-          );
-        }),
-        const SizedBox(width: 8),
-        Obx(() {
-          final on = LedWall.to.emergency.value.on;
-          return CButton(
-            on ? 'Emergency on' : 'LED Wall',
-            icon: on ? Icons.warning_amber_rounded : Icons.view_quilt_outlined,
-            color: on ? k.red : k.cyan,
-            filled: on,
-            height: 36,
-            tooltip: 'LED wall: layouts, zones, outputs and the emergency message',
-            onPressed: () => Get.toNamed('/led-wall'),
-          );
-        }),
-        const SizedBox(width: 8),
-        Obx(() {
-          final link = OperatorLink.to;
-          final p = Presenter.to;
-          if (link.joined.value) {
-            return GestureDetector(
-              onTap: () => OperatorsDialog.open(context),
-              child: Tooltip(
-                message: link.status.value,
-                child: Annunciator(link.connected.value ? 'Joined · ${OperatorLanes.label(link.lane.value)}' : 'Reconnecting…',
-                    color: link.connected.value ? k.cyan : k.amber, blink: !link.connected.value),
+          p.version.value;
+          final onAir = out.channel(OutputKind.main).status.value == OutputStatus.running && !p.black.value;
+          return Row(mainAxisSize: MainAxisSize.min, children: [
+            Tooltip(
+              message: onAir ? 'The audience screen is showing' : 'The audience screen is off or black',
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: onAir ? k.text : Colors.transparent,
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(color: onAir ? k.text : k.line),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.circle, size: 7, color: onAir ? k.bg : k.muted),
+                  const SizedBox(width: 6),
+                  Text('LIVE', style: TextStyle(color: onAir ? k.bg : k.muted, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1)),
+                ]),
               ),
-            );
-          }
-          final n = p.operators.length;
-          final waiting = p.pendingLive.length;
-          return CButton(
-            waiting > 0 ? 'Operators · $waiting waiting' : (n > 0 ? 'Operators · $n' : 'Operators'),
-            icon: Icons.groups_2_outlined,
-            color: waiting > 0 ? k.amber : (n > 0 ? k.green : null),
-            filled: waiting > 0,
-            height: 36,
-            tooltip: 'Several operators: let other laptops join this one, or join another',
-            onPressed: () => OperatorsDialog.open(context),
-          );
-        }),
-        const SizedBox(width: 8),
-        Obx(() {
-          final c = ConnectHub.to;
-          if (!c.active) return const SizedBox.shrink();
-          final n = c.waiting.value, m = c.unread.value;
-          final label = n > 0 ? 'Connect · $n new' : (m > 0 ? 'Connect · $m message${m == 1 ? '' : 's'}' : 'Connect');
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: CButton(
-              label,
-              icon: Icons.phone_iphone_rounded,
-              color: n > 0 || m > 0 ? k.amber : null,
-              filled: n > 0,
-              height: 36,
-              tooltip: 'Songs and announcements from phones, and the team chat',
-              onPressed: () => ConnectDialog.open(context),
             ),
-          );
+            const SizedBox(width: 6),
+            _WordToggle('LOGO', on: p.logo.value, tooltip: 'Show the church logo (L)', onTap: p.toggleLogo),
+            _WordToggle('BLACK', on: p.black.value, tooltip: 'Blank the screen (B)', onTap: p.toggleBlack),
+          ]);
         }),
-        const _RecordButton(),
-        const SizedBox(width: 8),
-        const LicenseBadge(),
-        const AccountChip(),
-        const SizedBox(width: 4),
-        PopupMenuButton<String>(
-          tooltip: 'Theme',
-          icon: Icon(Icons.palette_outlined, color: k.text),
-          color: k.panel,
-          onSelected: (name) {
+        const SizedBox(width: 10),
+        _BarIcon(label: 'Alerts', icon: Icons.notifications_none_rounded, tooltip: 'Messages on the screen', onTap: () => MessageDialog.open(context)),
+        _BarIcon(label: 'Settings', icon: Icons.settings_outlined, tooltip: 'Outputs, phone remote, LED wall, operators, recording, licence', onTap: () => _MoreTools.open(context)),
+        _BarIcon(
+          label: 'Theme',
+          icon: Store.themeName == 'cockpit-light' ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+          tooltip: 'Switch between dark and light',
+          onTap: () {
+            final name = Store.themeName == 'cockpit-light' ? 'cockpit-dark' : 'cockpit-light';
             Store.setThemeName(name);
             Get.changeTheme(Cockpit.themeNamed(name));
           },
-          itemBuilder: (_) => [
-            for (final e in Cockpit.themeNames.entries)
-              PopupMenuItem(
-                value: e.key,
-                child: Row(children: [
-                  Expanded(child: Text(e.value, style: TextStyle(color: k.text))),
-                  if (Store.themeName == e.key) Icon(Icons.check_rounded, size: 18, color: k.green),
-                ]),
-              ),
-          ],
         ),
-              ]),
-            ),
-          ),
-        ),
+        const SizedBox(width: 8),
+        _Clock(style: AppFonts.readout(k.muted, size: 12)),
       ]),
+    );
+  }
+}
+
+/// An icon with a small label under it (top bar).
+class _BarIcon extends StatelessWidget {
+  const _BarIcon({required this.label, required this.icon, required this.onTap, this.tooltip, this.on = false});
+
+  final String label;
+  final IconData icon;
+  final VoidCallback? onTap;
+  final String? tooltip;
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final fg = onTap == null ? k.muted.withValues(alpha: 0.5) : (on ? k.bg : k.text);
+    return Tooltip(
+      message: tooltip ?? label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: onTap,
+        child: Container(
+          width: 58,
+          height: 44,
+          decoration: BoxDecoration(color: on ? k.text : Colors.transparent, borderRadius: BorderRadius.circular(6)),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(icon, size: 17, color: fg),
+            const SizedBox(height: 2),
+            Text(label, style: TextStyle(color: fg, fontSize: 9.5)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// LOGO / BLACK: a word that fills in when on.
+class _WordToggle extends StatelessWidget {
+  const _WordToggle(this.label, {required this.on, required this.onTap, this.tooltip});
+
+  final String label;
+  final bool on;
+  final VoidCallback onTap;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    return Tooltip(
+      message: tooltip ?? label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(5),
+        onTap: onTap,
+        child: Container(
+          margin: const EdgeInsets.only(left: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(color: on ? k.text : Colors.transparent, borderRadius: BorderRadius.circular(5)),
+          child: Text(label, style: TextStyle(color: on ? k.bg : k.text, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1)),
+        ),
+      ),
+    );
+  }
+}
+
+/// Audience / Stage in the top bar: click to open or close that output; the arrow picks the screen.
+class _OutputToggle extends StatelessWidget {
+  const _OutputToggle({required this.kind, required this.label, required this.icon});
+
+  final OutputKind kind;
+  final String label;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final out = OutputService.to;
+    final ch = out.channel(kind);
+    return Obx(() {
+      final status = ch.status.value;
+      final on = status == OutputStatus.running || status == OutputStatus.starting;
+      final screen = out.screenById(ch.screenId.value) ?? out.defaultScreen(kind);
+      final may = Account.to.can('outputs.manage');
+      return Row(mainAxisSize: MainAxisSize.min, children: [
+        _BarIcon(
+          label: status == OutputStatus.failed ? '$label!' : label,
+          icon: icon,
+          on: on,
+          tooltip: on ? 'Close the ${kind.label.toLowerCase()}' : 'Open the ${kind.label.toLowerCase()} on ${screen?.name ?? 'a window'}',
+          onTap: may ? () => on ? out.close(kind) : out.open(kind) : null,
+        ),
+      ]);
+    });
+  }
+}
+
+/// Settings: the outputs with their screens, phone remote, LED wall, operators, Connect, recording,
+/// licence and account (everything the old top bar held).
+class _MoreTools {
+  static void open(BuildContext context) {
+    final k = Cockpit.of(context);
+    showSmoothDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: k.panel,
+        title: Text('Settings', style: TextStyle(color: k.text)),
+        content: SizedBox(
+          width: 640,
+          child: Builder(builder: (context) {
+            final p = Presenter.to;
+            return Wrap(spacing: 8, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        const _OutputControl(kind: OutputKind.main),
+              const _OutputControl(kind: OutputKind.stage),
+              Obx(() {
+                final r = p.remotes;
+                if (r.isEmpty) {
+                  return CButton('Phone', icon: Icons.phone_iphone_rounded, height: 36, tooltip: 'Connect a phone remote', onPressed: () => _ConnectDialog.open(context));
+                }
+                final who = r.length == 1 ? r.first.name : '${r.length} phones';
+                return GestureDetector(
+                  onTap: () => _ConnectDialog.open(context),
+                  child: Tooltip(
+                    message: p.lastRemote.value ?? 'Phones controlling the presentation',
+                    child: Annunciator('Remote · $who', color: k.amber),
+                  ),
+                );
+              }),
+              Obx(() {
+                final on = LedWall.to.emergency.value.on;
+                return CButton(
+                  on ? 'Emergency on' : 'LED Wall',
+                  icon: on ? Icons.warning_amber_rounded : Icons.view_quilt_outlined,
+                  color: on ? k.red : k.cyan,
+                  filled: on,
+                  height: 36,
+                  tooltip: 'LED wall: layouts, zones, outputs and the emergency message',
+                  onPressed: () => Get.toNamed('/led-wall'),
+                );
+              }),
+              Obx(() {
+                final link = OperatorLink.to;
+                final p = Presenter.to;
+                if (link.joined.value) {
+                  return GestureDetector(
+                    onTap: () => OperatorsDialog.open(context),
+                    child: Tooltip(
+                      message: link.status.value,
+                      child: Annunciator(link.connected.value ? 'Joined · ${OperatorLanes.label(link.lane.value)}' : 'Reconnecting…',
+                          color: link.connected.value ? k.cyan : k.amber, blink: !link.connected.value),
+                    ),
+                  );
+                }
+                final n = p.operators.length;
+                final waiting = p.pendingLive.length;
+                return CButton(
+                  waiting > 0 ? 'Operators · $waiting waiting' : (n > 0 ? 'Operators · $n' : 'Operators'),
+                  icon: Icons.groups_2_outlined,
+                  color: waiting > 0 ? k.amber : (n > 0 ? k.green : null),
+                  filled: waiting > 0,
+                  height: 36,
+                  tooltip: 'Several operators: let other laptops join this one, or join another',
+                  onPressed: () => OperatorsDialog.open(context),
+                );
+              }),
+              Obx(() {
+                final c = ConnectHub.to;
+                if (!c.active) return const SizedBox.shrink();
+                final n = c.waiting.value, m = c.unread.value;
+                final label = n > 0 ? 'Connect · $n new' : (m > 0 ? 'Connect · $m message${m == 1 ? '' : 's'}' : 'Connect');
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: CButton(
+                    label,
+                    icon: Icons.phone_iphone_rounded,
+                    color: n > 0 || m > 0 ? k.amber : null,
+                    filled: n > 0,
+                    height: 36,
+                    tooltip: 'Songs and announcements from phones, and the team chat',
+                    onPressed: () => ConnectDialog.open(context),
+                  ),
+                );
+              }),
+              const _RecordButton(),
+              const LicenseBadge(),
+              const AccountChip(),
+            ]);
+          }),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+      ),
     );
   }
 }

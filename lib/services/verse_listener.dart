@@ -24,6 +24,10 @@ class VerseListener extends GetxService {
   final RxnString error = RxnString();
   final RxList<DetectedVerse> suggestions = <DetectedVerse>[].obs;
 
+  /// The live transcript: finished phrases with the time they were said, and the phrase being heard now.
+  final RxList<TranscriptLine> lines = <TranscriptLine>[].obs;
+  final RxString partial = ''.obs;
+
   /// Show each new suggestion in the slide grid straight away (never live).
   final RxBool autoPreview = false.obs;
 
@@ -118,6 +122,11 @@ class VerseListener extends GetxService {
     if (r.finalResult) {
       _finalText = _tail(text, 60);
       _transcript.write('$words ');
+      if (words.trim().isNotEmpty) {
+        lines.add(TranscriptLine(DateTime.now(), words.trim()));
+        if (lines.length > 2000) lines.removeRange(0, lines.length - 1500);
+      }
+      partial.value = '';
       // Keep the last part of a long service (about 60,000 letters, more than an hour of preaching).
       if (_transcript.length > 70000) {
         final keep = _transcript.toString().substring(_transcript.length - 60000);
@@ -126,6 +135,7 @@ class VerseListener extends GetxService {
           ..write(keep);
       }
     }
+    if (!r.finalResult) partial.value = words;
     heard.value = _tail(text, 30);
     onWords?.call(_tail(text, 16));
     _detect(_tail(text, 30), finished: r.finalResult);
@@ -169,7 +179,11 @@ class VerseListener extends GetxService {
 
   /// Everything heard since listening started (for the AI sermon summary and passage help).
   String get transcript => _transcript.toString().trim();
-  void clearTranscript() => _transcript.clear();
+  void clearTranscript() {
+    _transcript.clear();
+    lines.clear();
+    partial.value = '';
+  }
 
   void clear() {
     suggestions.clear();
@@ -183,4 +197,12 @@ class VerseListener extends GetxService {
     stop();
     super.onClose();
   }
+}
+
+/// One finished phrase of the live transcript.
+class TranscriptLine {
+  const TranscriptLine(this.at, this.text);
+
+  final DateTime at;
+  final String text;
 }

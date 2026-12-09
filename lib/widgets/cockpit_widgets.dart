@@ -73,6 +73,18 @@ class _PressableState extends State<Pressable> {
 }
 
 /// An instrument panel / card. Slides in when it first appears.
+/// Marks the content of a dock place: the first [CPanel] inside drops its own frame and title.
+class DockFlat extends InheritedWidget {
+  const DockFlat({super.key, required this.on, required super.child});
+
+  final bool on;
+
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<DockFlat>()?.on ?? false;
+
+  @override
+  bool updateShouldNotify(DockFlat old) => old.on != on;
+}
+
 class CPanel extends StatelessWidget {
   const CPanel({super.key, required this.child, this.title, this.trailing, this.padding = const EdgeInsets.all(14), this.borderColor});
 
@@ -85,6 +97,26 @@ class CPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = Cockpit.of(context);
+    // Inside a dock place, the place draws the frame and the title: keep only the content
+    // (and the panel's own buttons, on the right).
+    if (DockFlat.of(context)) {
+      final inner = DockFlat(on: false, child: child);
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: child is Expanded ? MainAxisSize.max : MainAxisSize.min, children: [
+          if (trailing != null) ...[
+            Row(children: [
+              Expanded(
+                child: Text(title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+              ),
+              Flexible(flex: 3, child: Align(alignment: Alignment.centerRight, child: trailing!)),
+            ]),
+            const SizedBox(height: 8),
+          ],
+          inner,
+        ]),
+      );
+    }
     final appleCard = c.apple && borderColor == null;
     return Appear(
       child: AnimatedContainer(

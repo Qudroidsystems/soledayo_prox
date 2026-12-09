@@ -23,14 +23,17 @@ import 'song_editor.dart';
 
 /// Left column: the song library and the Bible (media and slides come in phase 2).
 class LibraryPanel extends StatefulWidget {
-  const LibraryPanel({super.key});
+  const LibraryPanel({super.key, this.only});
+
+  /// Shows one part only, without the tab row ('Songs', 'Bible', 'Media' or 'Slides'): for the dock.
+  final String? only;
 
   @override
   State<LibraryPanel> createState() => _LibraryPanelState();
 }
 
 class _LibraryPanelState extends State<LibraryPanel> {
-  String _tab = 'Songs';
+  late String _tab = widget.only ?? 'Songs';
   final _songQuery = TextEditingController();
 
 
@@ -47,7 +50,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
     final k = Cockpit.of(context);
     const tabs = {'Songs': Icons.music_note_outlined, 'Bible': Icons.menu_book_outlined, 'Media': Icons.perm_media_outlined, 'Slides': Icons.slideshow_outlined};
     return CPanel(
-      title: 'Library',
+      title: widget.only ?? 'Library',
       trailing: switch (_tab) {
         'Songs' => CButton('New song', icon: Icons.add_rounded, height: 30, onPressed: () => SongEditor.open(context)),
         'Media' => CButton('Add', icon: Icons.add_photo_alternate_outlined, height: 30, tooltip: 'Add pictures and videos', onPressed: _addMedia),
@@ -56,7 +59,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
       },
       child: Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
+          if (widget.only == null) Row(children: [
             for (final t in tabs.entries) ...[
               Expanded(
                 child: CButton(
@@ -70,13 +73,13 @@ class _LibraryPanelState extends State<LibraryPanel> {
               if (t.key != 'Slides') const SizedBox(width: 6),
             ],
           ]),
-          const SizedBox(height: 10),
+          if (widget.only == null) const SizedBox(height: 10),
           Expanded(
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 220),
               child: switch (_tab) {
                 'Songs' => _songs(k),
-                'Bible' => _bible(k),
+                'Bible' => widget.only == 'Bible' ? const BiblePanel() : _bible(k),
                 'Media' => _media(k),
                 _ => _slides(k),
               },
@@ -183,7 +186,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
   // ------------------------------------------------------------------ Bible
 
   Widget _bible(Cockpit k) => const Column(key: ValueKey('bible'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _ListenBar(),
+        ListenBar(),
         SizedBox(height: 10),
         Expanded(child: BiblePanel()),
       ]);
@@ -596,8 +599,8 @@ class _TileState extends State<_Tile> {
   }
 }
 
-class _ListenBar extends StatelessWidget {
-  const _ListenBar();
+class ListenBar extends StatelessWidget {
+  const ListenBar({super.key});
 
   /// A label and a small switch on one line; the label shortens with … if the panel is narrow.
   static Widget _toggle(Cockpit k, {required String label, required String tip, required bool value, required ValueChanged<bool> onChanged, Color? color}) => Tooltip(

@@ -28,11 +28,23 @@ class PreviewLivePanes extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(child: PreviewPane()),
+      SizedBox(width: 12),
+      Expanded(child: LivePane()),
+    ]);
+  }
+}
+
+/// The next slide (click it to go on).
+class PreviewPane extends StatelessWidget {
+  const PreviewPane({super.key});
+
+  @override
+  Widget build(BuildContext context) {
     final k = Cockpit.of(context);
     final p = Presenter.to;
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Expanded(
-        child: CPanel(
+    return CPanel(
           title: 'Preview',
           trailing: CTag('NEXT', color: k.cyan),
           padding: const EdgeInsets.all(12),
@@ -51,11 +63,19 @@ class PreviewLivePanes extends StatelessWidget {
               );
             }),
           ),
-        ),
-      ),
-      const SizedBox(width: 12),
-      Expanded(
-        child: CPanel(
+        );
+  }
+}
+
+/// What is on the screens now.
+class LivePane extends StatelessWidget {
+  const LivePane({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final p = Presenter.to;
+    return CPanel(
           title: 'Live',
           trailing: Obx(() {
             p.version.value;
@@ -86,9 +106,7 @@ class PreviewLivePanes extends StatelessWidget {
               ]);
             }),
           ),
-        ),
-      ),
-    ]);
+        );
   }
 }
 
