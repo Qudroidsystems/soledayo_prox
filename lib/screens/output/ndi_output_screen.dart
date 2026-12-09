@@ -62,8 +62,15 @@ class _NdiOutputScreenState extends State<NdiOutputScreen> {
     _timer = Timer.periodic(const Duration(microseconds: 1000000 ~/ NdiOutputScreen.fps), (_) => _tick());
   }
 
+  DateTime _busySince = DateTime(0);
+
   Future<void> _tick() async {
-    if (_busy) return; // the last frame is still being read back
+    if (_busy) {
+      // A read-back that never finishes must not stop the output for good.
+      if (DateTime.now().difference(_busySince).inSeconds < 2) return;
+      stdout.writeln('NDI: a frame took too long; carrying on');
+    }
+    _busySince = DateTime.now();
     _busy = true;
     _cost
       ..reset()
@@ -84,6 +91,7 @@ class _NdiOutputScreenState extends State<NdiOutputScreen> {
     if (now.difference(_second).inMilliseconds >= 1000) {
       _second = now;
       final viewers = (_main.sender?.connections ?? 0) + (_lower.sender?.connections ?? 0);
+      if (now.second % 10 == 0) stdout.writeln('NDI: $_frames fps, ${_costMs}ms a frame, $viewers receiving');
       if (mounted && (_fps != _frames || viewers != _viewers)) setState(() {
           _fps = _frames;
           _viewers = viewers;
@@ -105,7 +113,7 @@ class _NdiOutputScreenState extends State<NdiOutputScreen> {
       return;
     }
     final box = f.key.currentContext?.findRenderObject();
-    if (box is! RenderRepaintBoundary || box.debugNeedsPaint) return;
+    if (box is! RenderRepaintBoundary || box.layer == null) return; // not drawn yet
     final ui.Image img = await box.toImage(pixelRatio: 1.0);
     try {
       final bytes = await img.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
