@@ -37,6 +37,14 @@ import 'services/recorder.dart';
 import 'services/operator_link.dart';
 import 'services/connect_hub.dart';
 import 'data/models.dart';
+import 'services/activity_log.dart';
+import 'services/team.dart';
+import 'services/rooms.dart';
+import 'services/bible_packs.dart';
+import 'services/announcements.dart';
+import 'services/giving.dart';
+import 'services/sermon_archive.dart';
+import 'services/cloud_backup.dart';
 
 /// SoleXpro — church presentation software (songs, Bible, media, multi-screen output).
 ///
@@ -64,6 +72,8 @@ Future<void> main(List<String> args) async {
     await Get.putAsync(() => LicenseService().start(), permanent: true); // free trial and licence (SoleXpro website)
     await Get.putAsync(() => OutputService().start(), permanent: true);
     await Get.putAsync(() => Account().start(), permanent: true); // church account and roles (optional)
+    await Get.putAsync(() => ActivityLog().start(), permanent: true); // who did what (Church › Team & activity)
+    Get.put(Team(), permanent: true).start(); // team logins with PINs when there is no church server
     await Get.putAsync(() => OperatorLink().start(), permanent: true); // joining another SoleXpro as a second operator
     await Get.putAsync(() => Presenter().start(), permanent: true);
     await Get.putAsync(() => LedWall().start(), permanent: true); // LED wall layouts, zones and outputs
@@ -154,6 +164,7 @@ Future<void> main(List<String> args) async {
     shareSongs();
     ever(presenter.version, (_) {
       if (presenter.joinedToMain) return; // the main laptop shares what is live
+      if (Rooms.to.following.value) return; // a branch following the main campus does not send it back
       final l = presenter.liveState;
       connect.sendLive(
         text: WordStudy.plain(l.text), // phones get the word study as plain text
@@ -164,6 +175,13 @@ Future<void> main(List<String> args) async {
         clear: l.clearText || l.black || l.logo,
       );
     });
+    // Church tools: rooms and campuses, Bible packs, announcements loop, giving slide, sermon archive, backup.
+    await Get.putAsync(() => Rooms().start(), permanent: true);
+    Get.put(BiblePacks(), permanent: true);
+    Get.put(Announcements(), permanent: true).load();
+    Get.put(Giving(), permanent: true).load();
+    await Get.putAsync(() => SermonArchive().start(), permanent: true);
+    await Get.putAsync(() => CloudBackup().start(), permanent: true);
     AppearanceSettings.applyMotion();
     runApp(ProxApp(mode: mode));
     QuitGuard.install();

@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 
 import '../services/cloud_api.dart';
+import '../services/team.dart';
 
 /// One set of permissions someone holds: in every programme (programId null) or in one.
 class Grant {
@@ -86,8 +87,25 @@ class Account extends GetxService {
 
   /// May the signed-in person do [perm] (in the current programme)? Always yes without a server.
   bool can(String perm) {
-    if (!enforced) return true;
+    if (!enforced) return !Get.isRegistered<Team>() || Team.to.can(perm); // team logins on this laptop, if turned on
     if (!signedIn.value) return false;
+    // Permissions newer than some church servers: allowed with the older permission they grew from.
+    final older = _olderPermission[perm];
+    if (older != null && _granted(older)) return true;
+    return _granted(perm);
+  }
+
+  static const _olderPermission = {
+    'rooms.control': 'outputs.manage',
+    'announcements.manage': 'live.control',
+    'giving.show': 'live.control',
+    'sermons.manage': 'live.control',
+    'backup.manage': 'settings.manage',
+    'team.manage': 'users.manage',
+    'activity.view': 'audit.view',
+  };
+
+  bool _granted(String perm) {
     final p = programme.value;
     for (final g in grants) {
       if ((g.programId == null || g.programId == p) && g.allows(perm)) return true;

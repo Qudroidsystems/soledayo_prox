@@ -26,6 +26,8 @@ import '../../widgets/glass.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/toast.dart';
 import 'account_screens.dart';
+import 'church_tools.dart';
+import 'team_dialog.dart';
 import 'connect_dialog.dart';
 import 'dock_view.dart';
 import 'message_dialog.dart';
@@ -143,6 +145,8 @@ class _OperatorScreenState extends State<OperatorScreen> {
         ),
           // Verses found from what the preacher said, waiting for a yes.
           const Positioned(right: 18, bottom: 64, child: PhraseAsks()),
+          // Team logins: the PIN pad over the console when nobody is signed in.
+          const TeamLock(),
         ]),
     );
   }
@@ -200,6 +204,13 @@ class _TopBar extends StatelessWidget {
         _BarIcon(label: 'Alerts', icon: CupertinoIcons.bell, tooltip: 'Messages on the screen', onTap: () => MessageDialog.open(context)),
         _BarIcon(label: 'Settings', icon: CupertinoIcons.gear_alt, tooltip: 'Outputs, phone remote, LED wall, operators, recording, licence', onTap: () => _MoreTools.open(context)),
         const _ThemeMenuButton(),
+        const SizedBox(width: 8),
+        _BarIcon(
+          label: 'Church',
+          icon: CupertinoIcons.building_2_fill,
+          tooltip: 'Rooms & campuses, Bible packs, announcements, team, backup, giving, sermon archive',
+          onTap: () => ChurchToolsDialog.open(context),
+        ),
         const SizedBox(width: 8),
         _Clock(style: AppFonts.readout(k.muted, size: 12)),
       ]),

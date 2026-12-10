@@ -16,6 +16,7 @@ import '../data/models.dart';
 import '../data/slide_theme.dart';
 import '../data/stage_layout.dart';
 import '../data/song_import.dart';
+import '../services/activity_log.dart';
 import '../services/read_along.dart';
 import '../services/emphasis.dart';
 import '../services/license_service.dart';
@@ -257,6 +258,7 @@ class Presenter extends GetxService {
   bool _may(String permission, String what) {
     if (!Get.isRegistered<Account>() || Account.to.can(permission)) return true;
     _say('Your role does not allow $what.');
+    ActivityLog.to.add('denied', what);
     return false;
   }
 
@@ -284,6 +286,7 @@ class Presenter extends GetxService {
     final db = _db;
     if (db == null) return null;
     final saved = await db.saveSong(song);
+    ActivityLog.to.add('song', '${song.id == null ? 'Added' : 'Changed'} ${saved.title}');
     songs.assignAll(await db.songs());
     for (var i = 0; i < schedule.length; i++) {
       final it = schedule[i];
@@ -302,6 +305,7 @@ class Presenter extends GetxService {
     if (!_may('songs.edit', 'deleting songs')) return;
     if (song.id == null || _db == null) return;
     await _db!.deleteSong(song.id!);
+    ActivityLog.to.add('song', 'Deleted ${song.title}');
     songs.removeWhere((s) => s.id == song.id);
     _changed();
   }
@@ -623,6 +627,7 @@ class Presenter extends GetxService {
       }
     }
     await _db?.saveThemes(themes);
+    ActivityLog.to.add('theme', 'Saved ${saved.name}');
     _changed();
     return saved;
   }
@@ -848,6 +853,7 @@ class Presenter extends GetxService {
       final i = parallelBibles.indexWhere((o) => o.translation.toUpperCase() == key);
       if (i >= 0) parallelBibles[i] = b;
       _say('${v.abbr} added · ${data.coverage} · ${data.verseCount} verses');
+      ActivityLog.to.add('bible', 'Added ${v.abbr} (${data.name})');
     } catch (e) {
       _say('Could not save ${data.abbr}: $e');
     }
@@ -867,6 +873,7 @@ class Presenter extends GetxService {
       _saveParallel();
     }
     _say('${v.abbr} removed');
+    ActivityLog.to.add('bible', 'Removed ${v.abbr}');
   }
 
   /// The Bible passage on the screens now (the live slide's verses), or null.
@@ -1032,6 +1039,7 @@ class Presenter extends GetxService {
       link.goLive(item, slides, slide.clamp(0, slides.length - 1), themeFor(item));
       return;
     }
+    if (liveItem.value?.id != item.id) ActivityLog.to.add('live', '${item.kind.tag} · ${item.title}');
     liveTheme.value = null;
     liveBy.value = '';
     liveItem.value = item;
