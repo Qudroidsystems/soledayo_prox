@@ -44,7 +44,24 @@ void main() {
     expect(refs('read the next verse', ctx: john316), isEmpty);
     expect(refs('read the next verse', ctx: john316, relative: true), ['John 3:17']);
     expect(refs('the verse before that', ctx: john316, relative: true), ['John 3:15']);
-    expect(refs('the next chapter', ctx: john316, relative: true), ['John 4']);
+    expect(refs('the next chapter', ctx: john316, relative: true), ['John 4:1']);
+  });
+
+  test('next and previous verse, said many ways', () {
+    const r = BibleRef(book: 42, chapter: 3, from: 16, to: 17);
+    for (final s in ['next verse', 'let us go to the following verse', 'one more verse', 'another verse', 'the verse after that', 'nextverse please', 'read the next versus']) {
+      expect(refs(s, ctx: r, relative: true), ['John 3:18'], reason: s);
+    }
+    for (final s in ['previous verse', 'go back a verse', 'back one verse', 'back up a verse', 'one verse back', 'the verse before that', 'the preceding verse', 'go back to the previous verse']) {
+      expect(refs(s, ctx: r, relative: true), ['John 3:15'], reason: s);
+    }
+    expect(refs('two verses down', ctx: r, relative: true), ['John 3:19']);
+    expect(refs('go back three verses', ctx: r, relative: true), ['John 3:13']);
+    expect(refs('skip a verse', ctx: r, relative: true), ['John 3:19']);
+    expect(refs('the previous chapter', ctx: r, relative: true), ['John 2:1']);
+    // Not steps
+    expect(refs('the next verse we will read is about love'.replaceAll('next verse', 'next thing'), ctx: r, relative: true), isEmpty);
+    expect(refs('he came back one day', ctx: r, relative: true), isEmpty);
   });
 
   test('chatter is not a reference', () {

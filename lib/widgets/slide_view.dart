@@ -20,6 +20,7 @@ import 'screen_message.dart';
 import 'verse_animation.dart';
 import 'video_layer.dart';
 import 'read_along_text.dart';
+import '../services/emphasis.dart';
 import 'word_study.dart';
 import '../controllers/bible_style.dart';
 
@@ -158,13 +159,15 @@ class SlideView extends StatelessWidget {
 
   /// Verse words, animated when the Bible toolbar's fx asks for it (not in thumbnails).
   Widget _verseText(String text, TextStyle style, TextAlign align, SlideTheme t) {
-    // Following the reader: the words already read light up.
-    if (state.readTo > 0 && !thumbnail) {
+    // Following the reader: the words already read light up. Marked words are bold or underlined.
+    final marks = Emphasis.wordStyles(text, state.marks);
+    if ((state.readTo > 0 || marks.isNotEmpty) && !thumbnail) {
       return ReadAlongText(
         text: text,
         style: style,
         textAlign: align,
         readTo: state.readTo,
+        marks: marks,
         color: state.readColor == 0 ? Color(t.accent) : Color(state.readColor),
       );
     }

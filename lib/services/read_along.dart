@@ -43,6 +43,16 @@ class ReadAlong extends GetxController {
   /// Whether the counts are for this slide text.
   bool isFor(String text) => text == _text;
 
+  /// The computer reading the slide aloud: [n] words read (lights them up like a reader would).
+  void followVoice(int n) {
+    if (!enabled.value || _slide.isEmpty) return;
+    final v = n.clamp(0, _slide.length);
+    if (v > readTo.value) {
+      readTo.value = v;
+      _pos = v;
+    }
+  }
+
   /// The live slide changed: start again from its first word.
   void setLiveText(String text) {
     if (text == _text) return;

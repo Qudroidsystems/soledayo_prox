@@ -17,6 +17,7 @@ import '../data/slide_theme.dart';
 import '../data/stage_layout.dart';
 import '../data/song_import.dart';
 import '../services/read_along.dart';
+import '../services/emphasis.dart';
 import '../services/license_service.dart';
 import '../services/bible_store.dart';
 import '../services/hub_server.dart';
@@ -877,6 +878,24 @@ class Presenter extends GetxService {
     return BibleRef.parse(g);
   }
 
+  /// Puts [ref] up: when the passage on the screens already has that verse, its slide goes live
+  /// (so "the next verse" moves along the passage); otherwise like [showPassage].
+  void showVerse(BibleRef ref, {bool live = false}) {
+    final item = liveItem.value;
+    final v = ref.from;
+    if (live && item != null && v != null && (ref.to == null || ref.to == v)) {
+      for (var i = 0; i < liveSlides.length; i++) {
+        final g = BibleRef.parse(liveSlides[i].group);
+        if (g == null || g.book != ref.book || g.chapter != ref.chapter || g.from == null) continue;
+        if (v >= g.from! && v <= (g.to ?? g.from!)) {
+          if (i != liveSlide.value) goLive(item, i, scheduleIndex: liveItemIndex.value >= 0 ? liveItemIndex.value : null);
+          return;
+        }
+      }
+    }
+    showPassage(ref, live: live);
+  }
+
   /// Shows a Bible passage in the slide grid (and remembers it in "Recent"). [live]: put its first slide on the screens.
   void showPassage(BibleRef ref, {bool live = false}) {
     if (!_may('bible.show', 'showing Bible passages')) return;
@@ -1720,6 +1739,7 @@ class Presenter extends GetxService {
       watermark: Get.isRegistered<LicenseService>() ? LicenseService.to.status.value.watermark : '',
       readTo: _readTo(item, cur),
       readColor: ReadAlong.to.color.value,
+      marks: Emphasis.to.marks.toList(),
     );
   }
 
@@ -1742,6 +1762,17 @@ class Presenter extends GetxService {
     ever(r.readTo, (_) => _changed());
     ever(r.enabled, (_) => _changed());
     ever(r.color, (_) => _changed());
+    // Bold and underlined words: shown at once, and gone when another item goes live.
+    final e = Emphasis.to;
+    ever(e.marks, (_) => _changed());
+    String? liveId;
+    ever(liveItem, (item) {
+      final id = item == null ? null : '${item.id}·${item.title}';
+      if (id != liveId) {
+        liveId = id;
+        if (e.marks.isNotEmpty) e.clear();
+      }
+    });
   }
 
   /// Short names for the phone's "jump to" buttons: V1, C, V2… verse numbers, or slide numbers.

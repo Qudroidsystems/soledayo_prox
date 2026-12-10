@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:async';
 
 import 'package:get/get.dart';
+import 'package:get_storage/get_storage.dart';
 import 'crash_log.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -79,6 +80,43 @@ class VerseListener extends GetxService {
 
   void dismissAsk(DetectedVerse v) => asks.remove(v);
 
+  /// Voice commands that make words on the screens bold or underlined ("underline the word grace",
+  /// "make love one another bold", "clear the underlines").
+  final RxBool voiceMarks = (GetStorage().read<bool>('voice_marks') ?? true).obs;
+  void setVoiceMarks(bool v) {
+    voiceMarks.value = v;
+    GetStorage().write('voice_marks', v);
+  }
+
+  /// While true (the computer is reading aloud), what the microphone hears is written down but
+  /// not acted on.
+  bool Function()? paused;
+
+  /// Called with (style, words) for "underline …" / "bold …": style is 'b', 'u' or 'bu'.
+  void Function(String style, String words)? onMark;
+  void Function()? onClearMarks;
+
+  /// A mark command in [phrase]: (style, words), ('clear', '') or null.
+  static (String, String)? markCommand(String phrase) {
+    final p = phrase.toLowerCase().replaceAll(RegExp(r"[^a-z0-9' ]"), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (RegExp(r'\b(clear|remove|take off|take away|undo|delete)( all)?( the| those| these)? (underlines?|underlining|bold|bolding|marks|emphasis|highlighting)\b').hasMatch(p)) {
+      return ('clear', '');
+    }
+    String style(String a, [String? b]) {
+      final both = '$a ${b ?? ''}';
+      final bold = RegExp(r'bold|embolden|emphasi').hasMatch(both), under = both.contains('underline') || both.contains('line under');
+      return '${bold ? 'b' : ''}${under ? 'u' : ''}';
+    }
+
+    var m = RegExp(r'\bmake (.+?) (bold|underlined|underline|bold and underlined)\b').firstMatch(p);
+    if (m != null) return (style(m[2]!), m[1]!);
+    m = RegExp(r'\b(underline|bold|bolden|embolden|emphasise|emphasize)(?: and (underline|bold))? (.+)').firstMatch(p);
+    if (m != null) return (style(m[1]!, m[2]), m[3]!);
+    m = RegExp(r'\b(?:put|draw) (?:a )?line under (.+)').firstMatch(p);
+    if (m != null) return ('u', m[1]!);
+    return null;
+  }
+
   /// The passage on the screens, so "verse 17" and "the next verse" follow it.
   BibleRef? Function()? onScreen;
   String _screenLabel = '';
@@ -123,6 +161,7 @@ class VerseListener extends GetxService {
   String _finalText = ''; // finished phrases of this session
   final StringBuffer _transcript = StringBuffer();
   BibleRef? _context;
+  int _stepsDone = 0; // "next verse" steps already acted on in the phrase being heard
   final Map<String, int> _recent = {}; // label → when suggested (to avoid repeats)
   DateTime _lastQuoteCheck = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -348,9 +387,16 @@ class VerseListener extends GetxService {
       }
     }
     if (!isFinal) partial.value = words;
+    if (paused?.call() ?? false) return;
     heard.value = _tail(text, 30);
     onWords?.call(_tail(text, 16));
     onPhrase?.call(words, isFinal);
+    if (isFinal && voiceMarks.value) {
+      final c = markCommand(words);
+      if (c != null) {
+        c.$1 == 'clear' ? onClearMarks?.call() : onMark?.call(c.$1, c.$2);
+      }
+    }
     if (mode.value == 'songs') {
       _rankSongs(_tail(text, 20), finished: isFinal);
     } else {
@@ -451,10 +497,26 @@ class VerseListener extends GetxService {
     // …and, in the phrase being said now, ones that lean on the passage being read: "verse 17",
     // "chapter 4", and once the phrase is finished "the next verse".
     if (phrase.trim().isNotEmpty) {
-      for (final v in VerseDetector.references(phrase, context: _context, relative: finished)) {
+      var step = 0;
+      for (var v in VerseDetector.references(phrase, context: _context, relative: true)) {
+        if (!v.relative) {
+          found(v);
+          continue;
+        }
+        // "the next verse": acted on as soon as it is heard, once (the phrase is read again as it grows).
+        if (step++ < _stepsDone) continue;
+        _stepsDone++;
+        // Past the end of the chapter: on to the next chapter's first verse.
+        if (b != null && v.ref.from != null && b.verses(v.ref).isEmpty && v.ref.from! > 1) {
+          final next = BibleRef(book: v.ref.book, chapter: v.ref.chapter + 1, from: 1);
+          if (b.verses(next).isEmpty) continue;
+          v = DetectedVerse(next, how: v.how, heard: v.heard, relative: true);
+        }
+        _recent.remove(v.ref.label); // going back and forth over the same verses is fine
         found(v);
       }
     }
+    if (finished) _stepsDone = 0;
     // Paraphrases and verses read from any version: ranked against every verse, about once a second.
     final now0 = DateTime.now();
     if (b != null && (finished || now0.difference(_lastRank).inMilliseconds > 1200)) {

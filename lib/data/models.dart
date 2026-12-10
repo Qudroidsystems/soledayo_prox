@@ -424,6 +424,7 @@ class LiveState {
     this.watermark = '',
     this.readTo = -1,
     this.readColor = 0,
+    this.marks = const [],
   });
 
   final String text;
@@ -526,6 +527,9 @@ class LiveState {
   /// Colour of the words already read (ARGB); 0 = the theme's accent.
   final int readColor;
 
+  /// Words made bold or underlined: 'b|words', 'u|words' or 'bu|words' (see Emphasis).
+  final List<String> marks;
+
   /// How the stage display is arranged (StageLayout.toJson()).
   final Map<String, dynamic> stageLayout;
 
@@ -584,6 +588,7 @@ class LiveState {
     String? watermark,
     int? readTo,
     int? readColor,
+    List<String>? marks,
   }) =>
       LiveState(
         text: text ?? this.text,
@@ -635,6 +640,7 @@ class LiveState {
         watermark: watermark ?? this.watermark,
         readTo: readTo ?? this.readTo,
         readColor: readColor ?? this.readColor,
+        marks: marks ?? this.marks,
       );
 
   Map<String, dynamic> toJson() => {
@@ -687,6 +693,7 @@ class LiveState {
         'watermark': watermark,
         'readTo': readTo,
         'readColor': readColor,
+        'marks': marks,
       };
 
   factory LiveState.fromJson(Map<String, dynamic> j) => LiveState(
@@ -739,6 +746,7 @@ class LiveState {
         watermark: j['watermark'] as String? ?? '',
         readTo: (j['readTo'] as num?)?.toInt() ?? -1,
         readColor: (j['readColor'] as num?)?.toInt() ?? 0,
+        marks: [for (final m in (j['marks'] as List?) ?? const []) '$m'],
       );
 }
 

@@ -16,6 +16,10 @@ import '../../widgets/motion_background.dart';
 import '../../widgets/arrival_frame.dart';
 import '../../widgets/slide_view.dart';
 import 'song_editor.dart';
+import 'mark_words_dialog.dart';
+import 'read_aloud_dialog.dart';
+import '../../services/emphasis.dart';
+import '../../services/read_aloud.dart';
 import 'message_dialog.dart';
 import 'name_tag_dialog.dart';
 import 'template_gallery.dart';
@@ -432,6 +436,16 @@ class _ControlBarState extends State<ControlBar> {
               leading: Icon(p.bgMediaType.value == 'video' ? Icons.movie_outlined : Icons.wallpaper_rounded, size: 16, color: k.muted),
             ),
           ),
+          CButton(Emphasis.to.marks.isEmpty ? 'Bold / underline' : 'Bold / underline (${Emphasis.to.marks.length})',
+              icon: Icons.format_bold_rounded,
+              color: Emphasis.to.marks.isEmpty ? null : k.brand,
+              tooltip: 'Make words on the screens bold or underlined',
+              onPressed: () => MarkWordsDialog.open(context)),
+          CButton(ReadAloud.to.speaking.value ? 'Reading…' : 'Read aloud',
+              icon: ReadAloud.to.speaking.value ? Icons.graphic_eq_rounded : Icons.record_voice_over_outlined,
+              color: ReadAloud.to.speaking.value || ReadAloud.to.autoRead.value ? k.accent : null,
+              tooltip: 'The computer reads the passage on the screens, in the voice you choose',
+              onPressed: () => ReadAloudDialog.open(context)),
           CButton('Themes', icon: Icons.style_outlined, onPressed: () => ThemeEditor.open(context)),
           CButton('Templates', icon: Icons.auto_awesome_mosaic_outlined, color: k.cyan, onPressed: () => TemplateGallery.open(context)),
           CButton(p.nameTag.value.isEmpty ? 'Name tag' : 'Name tag (on)',

@@ -15,6 +15,8 @@ import 'services/display_window.dart';
 import 'services/media_store.dart';
 import 'services/output_service.dart';
 import 'services/verse_listener.dart';
+import 'services/emphasis.dart';
+import 'services/read_aloud.dart';
 import 'services/crash_log.dart';
 import 'services/quit_guard.dart';
 import 'services/read_along.dart';
@@ -64,12 +66,19 @@ Future<void> main(List<String> args) async {
     listener.onPhrase = ReadAlong.to.heard;
     Presenter.to.followReading();
     listener.onScreen = () => Presenter.to.liveVerse;
+    // "Underline the word grace", "make love one another bold", "clear the underlines".
+    listener.onMark = (style, words) => Emphasis.to.mark(words, style, Presenter.to.currentSlide?.text ?? '');
+    listener.onClearMarks = () => Emphasis.to.clear();
+    // Reading aloud: new scripture slides are read by themselves when chosen, and the microphone
+    // does not take the computer's own voice for the preacher.
+    ReadAloud.to.watch();
+    listener.paused = () => ReadAloud.to.speaking.value;
     listener.onSuggestion = (v) {
       final p = Presenter.to;
       final singing = follower.on.value && p.liveItem.value?.kind == ScheduleKind.song;
       if (v.isReference) {
         if (listener.autoLive.value && v.ref.from != null && !singing) {
-          p.showPassage(v.ref, live: true);
+          p.showVerse(v.ref, live: true);
         } else if (listener.autoPreview.value) {
           p.showPassage(v.ref);
         }

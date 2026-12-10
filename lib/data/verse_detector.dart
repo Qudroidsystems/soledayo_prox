@@ -2,7 +2,10 @@ import 'bible.dart';
 
 /// A Bible passage heard in the preacher's words.
 class DetectedVerse {
-  const DetectedVerse(this.ref, {required this.how, required this.heard, this.confidence = 1, this.text = ''});
+  const DetectedVerse(this.ref, {required this.how, required this.heard, this.confidence = 1, this.text = '', this.relative = false});
+
+  /// A step from the passage on the screens ("the next verse"), not a passage named.
+  final bool relative;
 
   final BibleRef ref;
 
@@ -47,6 +50,8 @@ class VerseDetector {
         .replaceAll(RegExp(r"[^a-z0-9: ]"), ' ')
         .split(RegExp(r'\s+'))
         .where((w) => w.isNotEmpty)
+        // Speech engines write "verses" as "versus", and run "next verse" together.
+        .expand((w) => switch (w) { 'versus' => ['verses'], 'nextverse' => ['next', 'verse'], 'vers' => ['verse'], _ => [w] })
         .toList();
     final out = <String>[];
     var i = 0;
@@ -133,8 +138,8 @@ class VerseDetector {
   /// Spoken references in [text], in the order heard. [context] is the passage on the screens (or
   /// the last one heard), so "verse seventeen", "chapter four" and "the next verse" need no book.
   ///
-  /// [relative]: also read "the next verse" / "the previous verse" / "the next chapter". Only pass
-  /// it once per finished phrase, or each new word would move on again.
+  /// [relative]: also read steps such as "the next verse", "go back a verse", "the next chapter"
+  /// (marked [DetectedVerse.relative]). The caller must act on each step only once.
   static List<DetectedVerse> references(String text, {BibleRef? context, bool relative = false}) {
     final t = tokens(text);
     final out = <DetectedVerse>[];
@@ -235,37 +240,73 @@ class VerseDetector {
           continue;
         }
       }
-      // ---- "the next verse", "the following verse", "the verse before", "the next chapter"
-      if (relative && c != null && i + 1 < t.length) {
-        final a = t[i], b = t[i + 1];
-        final last = c.to ?? c.from;
-        if ((a == 'next' || a == 'following') && b == 'verse' && last != null) {
-          add(BibleRef(book: c.book, chapter: c.chapter, from: last + 1), i, i + 2);
-          i += 2;
-          continue;
-        }
-        if ((a == 'previous' || a == 'preceding' || a == 'last') && b == 'verse' && c.from != null && c.from! > 1) {
-          add(BibleRef(book: c.book, chapter: c.chapter, from: c.from! - 1), i, i + 2);
-          i += 2;
-          continue;
-        }
-        if (a == 'verse' && (b == 'before' || b == 'after') && c.from != null) {
-          final v = b == 'after' ? (last ?? c.from!) + 1 : c.from! - 1;
-          if (v >= 1) {
-            add(BibleRef(book: c.book, chapter: c.chapter, from: v), i, i + 2);
-            i += 2;
+      // ---- "the next verse", "go back a verse", "two verses down", "the next chapter"
+      if (relative && c != null) {
+        final step = _step(t, i);
+        if (step != null) {
+          final (verses, chapters, used) = step;
+          BibleRef? ref;
+          if (chapters != 0) {
+            final ch = c.chapter + chapters;
+            if (ch >= 1 && ch <= VerseDetector.chapters[c.book]) ref = BibleRef(book: c.book, chapter: ch, from: 1);
+          } else {
+            final from = verses > 0 ? (c.to ?? c.from ?? 0) + verses : (c.from ?? 1) + verses;
+            if (from >= 1) ref = BibleRef(book: c.book, chapter: c.chapter, from: from);
+          }
+          if (ref != null) {
+            out.add(DetectedVerse(ref, how: 'reference', heard: t.sublist(i, used).join(' '), relative: true));
+            ctx = ref;
+            i = used;
             continue;
           }
-        }
-        if ((a == 'next' || a == 'following') && b == 'chapter' && c.chapter < chapters[c.book]) {
-          add(BibleRef(book: c.book, chapter: c.chapter + 1), i, i + 2);
-          i += 2;
-          continue;
         }
       }
       i++;
     }
     return out;
+  }
+
+  static const _forward = {'next', 'following', 'subsequent'};
+  static const _back = {'previous', 'preceding', 'prior'};
+
+  /// A step through the passage at [i]: (verses, chapters, next index), or null.
+  /// "next verse", "the following verse", "verse after that", "one more verse", "another verse",
+  /// "go back a verse", "back one verse", "one verse back", "previous verse", "the verse before",
+  /// "2 verses down", "two verses back", "next chapter", "previous chapter".
+  static (int, int, int)? _step(List<String> t, int i) {
+    String at(int k) => k < t.length ? t[k] : '';
+    final a = at(i), b = at(i + 1), c = at(i + 2);
+    // next / previous verse or chapter
+    if (_forward.contains(a) || _back.contains(a)) {
+      final sign = _forward.contains(a) ? 1 : -1;
+      if (b == 'chapter') return (0, sign, i + 2);
+      if (b == 'verse' || b == 'verses' || b == 'scripture') return (sign, 0, i + 2);
+      // "the next two verses" is the next verse (and the one after: shown from the first)
+      if (_num(b) != null && c == 'verses') return (sign, 0, i + 3);
+    }
+    // "verse after that" / "verse before that"
+    if (a == 'verse' && (b == 'after' || b == 'before') && !RegExp(r'^\d').hasMatch(c)) {
+      return (b == 'after' ? 1 : -1, 0, i + 2);
+    }
+    // "one more verse", "another verse"
+    if ((a == '1' && b == 'more' && c == 'verse') || (a == 'another' && b == 'verse')) return (1, 0, a == '1' ? i + 3 : i + 2);
+    // "go back a verse", "back one verse", "back 2 verses", "back up a verse"
+    if (a == 'back') {
+      var k = i + 1;
+      if (at(k) == 'up' || at(k) == 'to') k++;
+      final n = at(k) == 'a' || at(k) == 'the' ? 1 : _num(at(k));
+      if (n != null && (at(k + 1) == 'verse' || at(k + 1) == 'verses') && n <= 10) return (-n, 0, k + 2);
+      if (at(k) == 'the' && _back.contains(at(k + 1)) && at(k + 2) == 'verse') return (-1, 0, k + 3);
+    }
+    // "1 verse back", "2 verses down / on / later / ahead / up / earlier"
+    final n = _num(a);
+    if (n != null && n <= 10 && (b == 'verse' || b == 'verses')) {
+      if (const {'down', 'on', 'later', 'ahead', 'forward', 'further'}.contains(c)) return (n, 0, i + 3);
+      if (const {'back', 'up', 'earlier', 'before', 'backward', 'backwards'}.contains(c)) return (-n, 0, i + 3);
+    }
+    // "skip a verse": the one after next
+    if (a == 'skip' && (b == 'a' || b == '1') && c == 'verse') return (2, 0, i + 3);
+    return null;
   }
 
   /// "316" for a book of 21 chapters → (3, 16). The longest chapter that the book has wins:
