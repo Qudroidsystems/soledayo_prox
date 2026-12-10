@@ -67,7 +67,7 @@ class OutputClient extends GetxController {
       }
       if (m['type'] == 'state') {
         if (m['cap'] is Map) caption.assignAll(Map<String, dynamic>.from(m['cap'] as Map));
-        for (final key in const ['band']) {
+        for (final key in const ['band', 'follow']) {
           if (m[key] is Map) extras[key] = Map<String, dynamic>.from(m[key] as Map);
         }
       }

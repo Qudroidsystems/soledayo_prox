@@ -16,6 +16,8 @@ import 'services/media_store.dart';
 import 'services/output_service.dart';
 import 'services/verse_listener.dart';
 import 'services/live_captions.dart';
+import 'services/follow_along.dart';
+import 'services/service_log.dart';
 import 'services/emphasis.dart';
 import 'services/read_aloud.dart';
 import 'services/crash_log.dart';
@@ -119,6 +121,8 @@ Future<void> main(List<String> args) async {
       final singing = p.liveItem.value?.kind == ScheduleKind.song;
       if (listener.autoLive.value && !singing) p.showWordStudy(w.entry, live: true);
     };
+    ServiceLog.to.watch(); // what went live this service (follow-along, sermon summary, song reports)
+    FollowAlong.to.watch(); // phones following along at /follow
     LiveCaptions.to.watch(); // live captions and translation (screens, /captions, phones)
     await Get.putAsync(() => Recorder().start(), permanent: true); // recording the live output
 
