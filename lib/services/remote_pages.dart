@@ -2,8 +2,8 @@
 // Plain HTML + JavaScript so any phone, tablet, smart TV or OBS browser source can open them.
 
 /// Shared script: connects to the laptop and keeps reconnecting.
-const String _connectJs = r'''
-function connect(hello, onState, onAuth) {
+const String connectJs = r'''
+function connect(hello, onState, onAuth, onMsg) {
   let ws, timer, wantOpen = true;
   function open() {
     ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
@@ -12,6 +12,7 @@ function connect(hello, onState, onAuth) {
       const m = JSON.parse(e.data);
       if (m.type === 'state') onState(m);
       if (m.type === 'auth' && onAuth) { if (!onAuth(m)) wantOpen = false; }
+      if (m.type !== 'state' && m.type !== 'auth' && onMsg) onMsg(m);
     };
     ws.onclose = () => { setStatus(false); if (wantOpen) { clearTimeout(timer); timer = setTimeout(open, 1500); } };
   }
@@ -82,7 +83,7 @@ input{width:100%;min-height:52px;background:#18212C;color:#E7EDF4;border:1px sol
   <div class="g3" style="margin-top:auto"><button id="clear">Clear</button><button id="logo">Logo</button><button id="black">Black</button></div>
 </div>
 <script>
-$_connectJs
+$connectJs
 const \$ = (id) => document.getElementById(id);
 \$('pin').value = localStorage.getItem('prox_pin') || '';
 \$('who').value = localStorage.getItem('prox_name') || '';
@@ -139,7 +140,7 @@ html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-sys
 </div>
 <span class="st" id="status"></span>
 <script>
-$_connectJs
+$connectJs
 const \$ = (id) => document.getElementById(id);
 let cur = {};
 function tick() {
@@ -185,7 +186,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Poppi
 <video id="fvid" class="layer" playsinline hidden></video>
 <div id="t"><div id="tx"></div></div><div id="f"></div><span id="status"></span>
 <script>
-$_connectJs
+$connectJs
 const \$ = (id) => document.getElementById(id);
 function setMedia(img, vid, rel, type, opts) {
   if (!rel) { img.hidden = true; vid.hidden = true; vid.pause(); img.removeAttribute('src'); vid.dataset.src = ''; return; }
@@ -261,7 +262,7 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
 </style></head><body>
 <div id="wrap"><div id="tag"></div><div id="band"></div></div><div id="timer"></div><span id="status"></span>
 <script>
-$_connectJs
+$connectJs
 const \$ = (id) => document.getElementById(id);
 const showTimer = new URLSearchParams(location.search).has('timer');
 let cur = {};

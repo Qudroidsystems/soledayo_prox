@@ -33,6 +33,7 @@ import 'transcription_settings.dart';
 import 'appearance_settings.dart';
 import 'operators_dialog.dart';
 import 'phrase_asks.dart';
+import 'service_tools.dart';
 import 'stage_designer.dart';
 import 'license_dialog.dart';
 
@@ -192,6 +193,7 @@ class _TopBar extends StatelessWidget {
           ]);
         }),
         const SizedBox(width: 10),
+        _BarIcon(label: 'Tools', icon: CupertinoIcons.square_grid_2x2, tooltip: 'Captions, phones following along, livestream, band view, controllers, imports, sermon summary, song reports', onTap: () => ServiceToolsDialog.open(context)),
         _BarIcon(label: 'Alerts', icon: CupertinoIcons.bell, tooltip: 'Messages on the screen', onTap: () => MessageDialog.open(context)),
         _BarIcon(label: 'Settings', icon: CupertinoIcons.gear_alt, tooltip: 'Outputs, phone remote, LED wall, operators, recording, licence', onTap: () => _MoreTools.open(context)),
         const _ThemeMenuButton(),

@@ -43,6 +43,13 @@ class HubClient {
 class HubServer {
   HubServer({required this.port, required this.pin, required this.snapshot, required this.onCommand, this.onClientsChanged, this.operatorExtra});
 
+  /// More web pages (path → HTML), added by features such as follow-along, captions and the band view.
+  static final Map<String, String Function()> pages = {};
+
+  /// Small JSON / HTTP endpoints under /api/… (Stream Deck, Companion, follow-along history…).
+  /// Each handler answers the request and returns true, or returns false to pass it on.
+  static final List<Future<bool> Function(HttpRequest req, bool trusted)> api = [];
+
   final int port;
 
   /// Current PIN for phones.
@@ -107,6 +114,25 @@ class HubServer {
       await _upload(req);
       return;
     }
+    if (path.startsWith('/api/')) {
+      final trusted = (req.connectionInfo?.remoteAddress.isLoopback ?? false) ||
+          req.headers.value('x-prox-pin') == pin() ||
+          req.uri.queryParameters['pin'] == pin();
+      for (final h in api) {
+        try {
+          if (await h(req, trusted)) return;
+        } catch (_) {
+          try {
+            req.response.statusCode = HttpStatus.internalServerError;
+            await req.response.close();
+          } catch (_) {}
+          return;
+        }
+      }
+      req.response.statusCode = HttpStatus.notFound;
+      await req.response.close();
+      return;
+    }
     if (path.startsWith('/media/')) {
       await _serveMedia(req, Uri.decodeComponent(path.substring(7)));
       return;
@@ -116,7 +142,7 @@ class HubServer {
       '/stage' => stagePageHtml,
       '/output' => outputPageHtml,
       '/lower' => lowerThirdPageHtml,
-      _ => null,
+      _ => pages[path]?.call(),
     };
     if (page == null) {
       req.response.statusCode = HttpStatus.notFound;
@@ -245,6 +271,29 @@ class HubServer {
         c.send(json);
       }
     }
+  }
+
+  /// A message for everyone connected (captions and other quick updates that are not the full state).
+  /// [roles] limits it to those roles; phone remotes without the PIN never get it.
+  void sendAll(Map<String, dynamic> msg, {Set<String>? roles}) {
+    if (_clients.isEmpty) return;
+    final json = jsonEncode(msg);
+    for (final c in _clients.values) {
+      if (roles != null && !roles.contains(c.role)) continue;
+      if ((c.role == 'remote' || c.role == 'operator') && !c.canControl) continue;
+      c.send(json);
+    }
+  }
+
+  /// Writes [body] as JSON with CORS open (pages and Stream Deck plug-ins on the same network).
+  static Future<void> json(HttpRequest req, Object? body, {int status = 200}) async {
+    final res = req.response;
+    res.statusCode = status;
+    res.headers.contentType = ContentType.json;
+    res.headers.set('Access-Control-Allow-Origin', '*');
+    res.headers.set('Cache-Control', 'no-store');
+    res.write(jsonEncode(body));
+    await res.close();
   }
 
   /// A message for one client.

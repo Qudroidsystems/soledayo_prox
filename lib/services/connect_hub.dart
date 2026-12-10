@@ -266,6 +266,12 @@ class ConnectHub extends GetxService {
     return ('${r['title'] ?? ''}', '${r['summary'] ?? ''}', list(r['points']), list(r['scriptures']));
   }
 
+  /// Lines translated into [language] (one line for one line). [kind]: song, scripture or announcement.
+  Future<List<String>> translate(List<String> lines, String language, {String kind = 'announcement'}) async {
+    final r = await _api.post('/ai/translate', {'lines': lines, 'language': language, 'kind': kind});
+    return [for (final x in (r['lines'] as List? ?? const [])) '$x'];
+  }
+
   /// Clears the unread count. Safe to call at any time: if Flutter is in the
   /// middle of building widgets, the change waits until the frame is finished.
   void markRead() {

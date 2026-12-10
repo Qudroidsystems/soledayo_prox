@@ -1803,6 +1803,18 @@ class Presenter extends GetxService {
     return out;
   }
 
+  /// More parts of the state from features (captions, band view, follow-along): key → value.
+  static final Map<String, Object? Function()> snapshotExtras = {};
+
+  /// A quick message for every window, stage display and browser page (not the full state).
+  void sendAll(Map<String, dynamic> msg, {Set<String>? roles}) => _hub?.sendAll(msg, roles: roles);
+
+  /// The port the hub opened (4646 unless taken).
+  int get hubPort => _hub?.boundPort ?? AppConfig.port;
+
+  /// Sends the full state again (after a feature changed what it adds to it).
+  void resend() => _hub?.broadcast();
+
   /// Sent to every output window, stage display and phone.
   Map<String, dynamic> snapshot() {
     final scripture = liveItem.value?.kind == ScheduleKind.scripture;
@@ -1818,6 +1830,7 @@ class Presenter extends GetxService {
       'liveSlide': liveSlide.value,
       'isVideo': liveIsVideo,
       if (Get.isRegistered<LedWall>()) 'led': LedWall.to.snapshot(),
+      for (final e in snapshotExtras.entries) e.key: e.value(),
     };
   }
 

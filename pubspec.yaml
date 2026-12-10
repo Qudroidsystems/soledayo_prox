@@ -43,6 +43,7 @@ dependencies:
   pdf: ^3.11.0
   desktop_drop: ^0.8.4
   flutter_tts: ^4.2.5
+  qr: ^3.0.3
 
 dev_dependencies:
   flutter_test:

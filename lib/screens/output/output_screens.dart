@@ -8,6 +8,7 @@ import '../../core/fonts.dart';
 import '../../services/display_window.dart';
 import '../../data/led.dart';
 import '../../widgets/animated_logo.dart';
+import '../../widgets/caption_bar.dart';
 import '../../widgets/led_canvas.dart';
 import '../../widgets/slide_view.dart';
 import '../../widgets/stage_view.dart';
@@ -45,6 +46,7 @@ class MainOutputScreen extends StatelessWidget {
         backgroundColor: Colors.black,
         body: Obx(() => Stack(fit: StackFit.expand, children: [
               SlideView(state: c.live.value, playVideo: true),
+              if (c.caption['on'] == true) Positioned.fill(child: IgnorePointer(child: CaptionBar(cap: Map<String, dynamic>.of(c.caption)))),
               _EmergencyCover(emergency: c.led.value.emergency, outputId: 'main'),
               if (!c.connected.value) ...[
                 const Center(child: FittedBox(fit: BoxFit.scaleDown, child: Padding(padding: EdgeInsets.all(60), child: AnimatedLogo(size: 80)))),
