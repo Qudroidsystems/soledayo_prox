@@ -9,6 +9,7 @@ import 'livestream_dialog.dart';
 import 'band_dialog.dart';
 import 'controllers_dialog.dart';
 import 'imports_dialog.dart';
+import 'sermon_summary_dialog.dart';
 
 /// One of the service tools in the Tools window.
 class ServiceTool {
@@ -35,6 +36,7 @@ class ServiceToolsDialog extends StatelessWidget {
         ServiceTool(CupertinoIcons.music_mic, 'Band view', 'Chords, key and next part for musicians', BandDialog.color, BandDialog.open),
         ServiceTool(CupertinoIcons.slider_horizontal_3, 'Controllers', 'Clickers, Stream Deck, MIDI pads, foot pedals', ControllersDialog.color, ControllersDialog.open),
         ServiceTool(CupertinoIcons.tray_arrow_down_fill, 'Imports', 'Planning Center plans, PowerPoint, Keynote, PDF', ImportsDialog.color, ImportsDialog.open),
+        ServiceTool(CupertinoIcons.doc_text_fill, 'Sermon summary', 'After the service: summary and scriptures to share', SermonSummaryDialog.color, SermonSummaryDialog.open),
       ];
 
   @override

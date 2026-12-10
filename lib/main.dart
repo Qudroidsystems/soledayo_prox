@@ -22,6 +22,7 @@ import 'services/live_captions.dart';
 import 'services/live_stream.dart';
 import 'services/band_view.dart';
 import 'services/hardware_control.dart';
+import 'services/sermon_summary.dart';
 import 'services/follow_along.dart';
 import 'services/service_log.dart';
 import 'services/emphasis.dart';
@@ -130,6 +131,7 @@ Future<void> main(List<String> args) async {
     };
     ServiceLog.to.watch(); // what went live this service (follow-along, sermon summary, song reports)
     FollowAlong.to.watch(); // phones following along at /follow
+    SermonSummary.to.watch(); // after-service summary
     HardwareControl.to.watch(); // clickers, Stream Deck, MIDI pads
     BandView.to.watch(); // musicians' view at /band
     LiveStream.to.watch(); // livestream lower-third settings
