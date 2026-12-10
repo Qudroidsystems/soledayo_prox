@@ -325,3 +325,89 @@ function draw(s) {
 controls();
 connect({role: 'viewer', name: 'Band view'}, draw);
 </script></body></html>''';
+
+/// MIDI pads, keyboards and foot controllers, and game controllers: open in Chrome or Edge (they can read
+/// MIDI and gamepads), press Learn beside an action, then press the pad. Mappings stay in that browser.
+const String controllersPageHtml = '''<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Controllers · SoleXpro</title>
+<style>
+$_brandCss
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,system-ui,Segoe UI,Roboto,sans-serif}
+header{padding:18px 22px;background:linear-gradient(110deg,#0EA5A4,#5B67E8 60%,#FF8A3D);color:#fff}
+h1{margin:0;font-size:22px}header p{margin:6px 0 0;opacity:.9;font-size:14px}
+main{max-width:860px;margin:0 auto;padding:18px}
+.card{background:var(--panel);border:1px solid var(--edge);border-radius:14px;padding:14px 16px;margin-bottom:14px;animation:rise .3s ease-out both}
+.lbl{font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.dev{display:inline-flex;align-items:center;gap:6px;margin:0 8px 6px 0;padding:6px 10px;border-radius:99px;background:#1A2240;font-size:13px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green)}
+.row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--edge)}
+.row:first-of-type{border-top:0}
+.name{flex:1;font-weight:600}
+.map{font:600 12px ui-monospace,Menlo,monospace;color:var(--gold);min-width:150px}
+button{border:0;border-radius:9px;padding:8px 12px;font-weight:700;color:#fff;background:#26305A;cursor:pointer}
+button.learn{background:linear-gradient(90deg,var(--brand2),var(--brand))}
+button.on{background:linear-gradient(90deg,var(--accent2),var(--accent));animation:glow 1.2s infinite}
+input{background:#0E1428;color:var(--text);border:1px solid var(--edge);border-radius:9px;padding:8px 10px;font-size:14px;width:120px}
+.flash{animation:rise .25s ease-out}
+#log{font:12px ui-monospace,Menlo,monospace;color:var(--muted);white-space:pre-line;max-height:120px;overflow:auto}
+.warn{color:var(--gold)}
+</style></head><body>
+<header><h1>MIDI pads and game controllers</h1><p>Press Learn beside an action, then press the pad, key, pedal or controller button.</p></header>
+<main>
+<div class="card"><div class="lbl">Connected</div><div id="devs"><span class="warn">Looking for MIDI devices…</span></div>
+  <div style="margin-top:8px;font-size:13px;color:var(--muted)">PIN (only needed on another computer): <input id="pin" inputmode="numeric" placeholder="PIN"></div></div>
+<div class="card"><div class="lbl">Actions</div><div id="acts"></div></div>
+<div class="card"><div class="lbl">Last pressed</div><div id="log">Nothing yet</div></div>
+</main>
+<script>
+const esc = (s) => String(s || '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+let map = {}; try { map = JSON.parse(localStorage.getItem('sx_ctl') || '{}'); } catch (e) {}
+const pinEl = document.getElementById('pin'); pinEl.value = localStorage.getItem('sx_ctl_pin') || '';
+pinEl.oninput = () => localStorage.setItem('sx_ctl_pin', pinEl.value);
+let actions = [], learning = '';
+function save() { localStorage.setItem('sx_ctl', JSON.stringify(map)); }
+function sigsFor(id) { return Object.keys(map).filter(k => map[k] === id); }
+function nice(sig) { const p = sig.split(':'); return p[0] === 'n' ? 'Note ' + p[2] + ' ch' + p[1] : p[0] === 'c' ? 'CC ' + p[2] + ' ch' + p[1] : p[0] === 'p' ? 'Program ' + p[2] : 'Pad button ' + p[1]; }
+function draw() {
+  document.getElementById('acts').innerHTML = actions.map(a => '<div class="row"><span class="name">' + esc(a.label) + '</span><span class="map">' + (sigsFor(a.id).map(nice).join(', ') || '—') +
+    '</span><button class="learn' + (learning === a.id ? ' on' : '') + '" data-l="' + a.id + '">' + (learning === a.id ? 'Press a pad…' : 'Learn') + '</button><button data-c="' + a.id + '">Clear</button></div>').join('');
+  document.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { learning = learning === b.dataset.l ? '' : b.dataset.l; draw(); });
+  document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { sigsFor(b.dataset.c).forEach(k => delete map[k]); save(); draw(); });
+}
+function log(t) { const l = document.getElementById('log'); l.textContent = new Date().toLocaleTimeString() + '  ' + t + '\\n' + (l.textContent === 'Nothing yet' ? '' : l.textContent); }
+function hit(sig) {
+  if (learning) { Object.keys(map).forEach(k => { if (k === sig) delete map[k]; }); map[sig] = learning; learning = ''; save(); draw(); log(nice(sig) + ' learned'); return; }
+  const id = map[sig]; if (!id) { log(nice(sig) + ' (not set)'); return; }
+  fetch('/api/cmd/' + id + (pinEl.value ? '?pin=' + encodeURIComponent(pinEl.value) : ''), {method: 'POST', headers: {'x-source': 'MIDI'}})
+    .then(r => r.json()).then(d => log(nice(sig) + ' → ' + id + (d.ok ? '' : ' (' + (d.error || 'refused') + ')'))).catch(() => log('Laptop not reachable'));
+}
+fetch('/api/actions').then(r => r.json()).then(a => { actions = a; draw(); });
+// ---- MIDI ----
+if (navigator.requestMIDIAccess) {
+  navigator.requestMIDIAccess().then(acc => {
+    function list() {
+      const ins = [...acc.inputs.values()];
+      document.getElementById('devs').innerHTML = ins.length ? ins.map(i => '<span class="dev"><span class="dot"></span>' + esc(i.name) + '</span>').join('') : '<span class="warn">No MIDI device found. Plug one in.</span>';
+      ins.forEach(i => i.onmidimessage = (e) => {
+        const [st, d1, d2] = e.data; const type = st & 0xF0, ch = (st & 0x0F) + 1;
+        if (type === 0x90 && d2 > 0) hit('n:' + ch + ':' + d1);
+        else if (type === 0xB0 && d2 > 0) hit('c:' + ch + ':' + d1);
+        else if (type === 0xC0) hit('p:' + ch + ':' + d1);
+      });
+    }
+    acc.onstatechange = list; list();
+  }).catch(() => document.getElementById('devs').innerHTML = '<span class="warn">MIDI was not allowed. Allow it in the address bar.</span>');
+} else document.getElementById('devs').innerHTML = '<span class="warn">This browser has no MIDI. Use Chrome or Edge.</span>';
+// ---- game controllers ----
+const down = {};
+function poll() {
+  for (const g of (navigator.getGamepads ? navigator.getGamepads() : [])) {
+    if (!g) continue;
+    g.buttons.forEach((b, i) => { const k = g.index + ':' + i; if (b.pressed && !down[k]) hit('g:' + i); down[k] = b.pressed; });
+  }
+  requestAnimationFrame(poll);
+}
+window.addEventListener('gamepadconnected', (e) => { document.getElementById('devs').insertAdjacentHTML('beforeend', '<span class="dev"><span class="dot"></span>' + esc(e.gamepad.id) + '</span>'); });
+poll();
+</script></body></html>''';

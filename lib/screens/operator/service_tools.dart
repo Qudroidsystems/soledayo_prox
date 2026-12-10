@@ -7,6 +7,7 @@ import 'captions_dialog.dart';
 import 'follow_dialog.dart';
 import 'livestream_dialog.dart';
 import 'band_dialog.dart';
+import 'controllers_dialog.dart';
 
 /// One of the service tools in the Tools window.
 class ServiceTool {
@@ -31,6 +32,7 @@ class ServiceToolsDialog extends StatelessWidget {
         ServiceTool(CupertinoIcons.qrcode_viewfinder, 'Follow along', 'A QR code for phones: verses, lyrics, notes', FollowDialog.color, FollowDialog.open),
         ServiceTool(CupertinoIcons.dot_radiowaves_left_right, 'Livestream', 'NDI output and lower thirds for the stream', LivestreamDialog.color, LivestreamDialog.open),
         ServiceTool(CupertinoIcons.music_mic, 'Band view', 'Chords, key and next part for musicians', BandDialog.color, BandDialog.open),
+        ServiceTool(CupertinoIcons.slider_horizontal_3, 'Controllers', 'Clickers, Stream Deck, MIDI pads, foot pedals', ControllersDialog.color, ControllersDialog.open),
       ];
 
   @override

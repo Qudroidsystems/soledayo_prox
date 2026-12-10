@@ -14,6 +14,7 @@ import '../../core/config.dart';
 import '../../core/fonts.dart';
 import '../../core/storage.dart';
 import '../../services/crash_log.dart';
+import '../../services/hardware_control.dart';
 import '../../services/output_service.dart';
 import '../../services/connect_hub.dart';
 import '../../services/operator_link.dart';
@@ -93,6 +94,8 @@ class _OperatorScreenState extends State<OperatorScreen> {
     // look up from it too (Space, L and B are letters there, not shortcuts).
     final ctx = FocusManager.instance.primaryFocus?.context;
     if (ctx != null && (ctx.widget is EditableText || ctx.findAncestorWidgetOfExactType<EditableText>() != null)) return KeyEventResult.ignored;
+    // Keys learned in Tools › Controllers (clickers, foot pedals, spare keys) come first.
+    if (HardwareControl.to.handleKey(e)) return KeyEventResult.handled;
     final p = Presenter.to;
     final key = e.logicalKey;
     final down = e is KeyDownEvent;

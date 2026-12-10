@@ -1809,6 +1809,13 @@ class Presenter extends GetxService {
   /// A quick message for every window, stage display and browser page (not the full state).
   void sendAll(Map<String, dynamic> msg, {Set<String>? roles}) => _hub?.sendAll(msg, roles: roles);
 
+  /// A command from a controller that is not connected live (Stream Deck, Companion, a key or MIDI pad):
+  /// the same commands as the phone remote ({cmd: next | prev | goto | item | clear | logo | black | …}).
+  void command(Map<String, dynamic> m, {String by = 'Controller'}) => _onRemote(m, HubClient('ctl', null, local: true)
+    ..name = by
+    ..role = 'remote'
+    ..canControl = true);
+
   /// The port the hub opened (4646 unless taken).
   int get hubPort => _hub?.boundPort ?? AppConfig.port;
 

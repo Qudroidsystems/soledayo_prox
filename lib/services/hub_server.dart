@@ -9,7 +9,9 @@ class HubClient {
   HubClient(this.id, this.ws, {required this.local});
 
   final String id;
-  final WebSocket ws;
+
+  /// null for commands that come over HTTP (Stream Deck, Companion) rather than a live connection.
+  final WebSocket? ws;
   final bool local;
 
   /// output | stage | led | remote | operator | viewer
@@ -25,7 +27,7 @@ class HubClient {
 
   void send(String json) {
     try {
-      ws.add(json);
+      ws?.add(json);
     } catch (_) {}
   }
 }
@@ -91,7 +93,7 @@ class HubServer {
   Future<void> stop() async {
     for (final c in _clients.values) {
       try {
-        await c.ws.close();
+        await c.ws?.close();
       } catch (_) {}
     }
     _clients.clear();
@@ -240,7 +242,7 @@ class HubServer {
         if (c.role == 'operator') c.lane = (msg['lane'] as String?) ?? 'all';
         c.send(jsonEncode({'type': 'auth', 'ok': !needsPin || c.canControl, 'canControl': c.canControl}));
         if (needsPin && !c.canControl) {
-          Future<void>.delayed(const Duration(milliseconds: 300), () => c.ws.close());
+          Future<void>.delayed(const Duration(milliseconds: 300), () => c.ws?.close());
           return;
         }
         c.send(jsonEncode({'type': 'state', ...snapshot(), if (c.role == 'operator' && operatorExtra != null) 'op': operatorExtra!()}));
@@ -314,7 +316,7 @@ class HubServer {
     c.send(jsonEncode({'type': 'removed'}));
     Future<void>.delayed(const Duration(milliseconds: 200), () {
       try {
-        c.ws.close();
+        c.ws?.close();
       } catch (_) {}
     });
   }
