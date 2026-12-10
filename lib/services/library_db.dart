@@ -67,6 +67,7 @@ class LibraryDb {
         updated_at INTEGER NOT NULL DEFAULT 0
       )''');
     await db.execute('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    await _createUsage(db);
     // A new library starts with the public-domain hymns.
     for (final s in BuiltInHymns.all) {
       await db.insert('songs', s.toRow());
@@ -79,7 +80,38 @@ class LibraryDb {
       try {
         await db.execute("ALTER TABLE songs ADD COLUMN meta TEXT NOT NULL DEFAULT '{}'");
       } catch (_) {} // already there
+      await _createUsage(db);
     }
+  }
+
+  /// Song reports: each time a song was put up in a service.
+  static Future<void> _createUsage(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS song_usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        song_id INTEGER,
+        title TEXT NOT NULL,
+        author TEXT NOT NULL DEFAULT '',
+        ccli TEXT NOT NULL DEFAULT '',
+        copyright TEXT NOT NULL DEFAULT '',
+        service TEXT NOT NULL DEFAULT '',
+        streamed INTEGER NOT NULL DEFAULT 0,
+        at INTEGER NOT NULL
+      )''');
+    await db.execute('CREATE INDEX IF NOT EXISTS song_usage_at ON song_usage (at)');
+  }
+
+  // ---- song reports ----
+
+  Future<void> addUsage(Map<String, Object?> row) => _db.insert('song_usage', row);
+
+  Future<List<Map<String, Object?>>> usage(DateTime from, DateTime to) =>
+      _db.query('song_usage', where: 'at >= ? AND at < ?', whereArgs: [from.millisecondsSinceEpoch, to.millisecondsSinceEpoch], orderBy: 'at');
+
+  /// The last time [title] was recorded (to count a song once per service).
+  Future<int?> lastUsage(String title) async {
+    final r = await _db.query('song_usage', columns: ['at'], where: 'title = ?', whereArgs: [title], orderBy: 'at DESC', limit: 1);
+    return r.isEmpty ? null : r.first['at'] as int?;
   }
 
   // ---- songs ----
