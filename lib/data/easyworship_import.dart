@@ -198,7 +198,7 @@ class EasyWorshipImport {
 }
 
 /// ChordPro (.pro, .cho, .chordpro): {title: …}, {artist: …}, {start_of_chorus} / {soc},
-/// {comment: Verse 1}; chords in [brackets] are removed.
+/// {comment: Verse 1}, {key: G}, {tempo: 72}, {ccli: 1234567}; chords in [brackets] are kept for the band view, not the screens.
 class ChordProImport {
   ChordProImport._();
 
@@ -208,16 +208,25 @@ class ChordProImport {
     var title = fallbackTitle;
     var author = '';
     var copyright = '';
+    var key = '';
+    var bpm = '';
+    var ccli = '';
     final out = <SongSection>[];
+    final chords = <String, String>{};
     String? label;
     final buf = <String>[];
+    final chordBuf = <String>[];
     var verses = 0;
     var choruses = 0;
     void flush() {
       final t = buf.map((l) => l.trim()).where((l) => l.isNotEmpty).join('\n');
+      final c = chordBuf.map((l) => l.trim()).where((l) => l.isNotEmpty).join('\n');
       buf.clear();
+      chordBuf.clear();
       if (t.isEmpty) return;
-      out.add(SongSection(label: label ?? 'Verse ${++verses}', text: t));
+      final name = label ?? 'Verse ${++verses}';
+      out.add(SongSection(label: name, text: t));
+      if (c.contains('[')) chords[name] = c;
       label = null;
     }
 
@@ -234,6 +243,12 @@ class ChordProImport {
             if (author.isEmpty) author = value;
           case 'copyright':
             copyright = value;
+          case 'key':
+            key = value;
+          case 'tempo' || 'bpm':
+            bpm = value;
+          case 'ccli' || 'ccli_number' || 'ccli_song':
+            ccli = value;
           case 'start_of_chorus' || 'soc':
             flush();
             choruses++;
@@ -262,9 +277,15 @@ class ChordProImport {
         continue;
       }
       buf.add(line);
+      chordBuf.add(raw.replaceAll(RegExp(r'\s{2,}'), ' '));
     }
     flush();
     if (out.isEmpty || title.trim().isEmpty) return null;
-    return Song(title: title.trim(), author: author, copyright: copyright, sections: out);
+    return Song(title: title.trim(), author: author, copyright: copyright, sections: out, meta: {
+      if (key.isNotEmpty) 'key': key,
+      if (bpm.isNotEmpty) 'bpm': bpm,
+      if (ccli.isNotEmpty) 'ccli': ccli,
+      if (chords.isNotEmpty) 'chords': chords,
+    });
   }
 }

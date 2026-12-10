@@ -218,3 +218,110 @@ function drawCaps() {
 fetch('/api/captions').then(r => r.json()).then(d => { (d.lines || []).forEach(l => caps.set(l.id, l)); drawCaps(); }).catch(() => {});
 connect({role: 'viewer', name: 'Phone following along'}, draw, null, (m) => { if (m.type === 'cap') onCap(m); });
 </script></body></html>''';
+
+/// Musician stage view: key, tempo, the part being sung with chords over the words, the next part and the
+/// song's road map. Transpose and capo on the page (kept on that device); "Words only" for singers.
+const String bandPageHtml = '''<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B1020">
+<title>Band · SoleXpro</title>
+<style>
+$_brandCss
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:-apple-system,system-ui,Segoe UI,Roboto,sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column;font-size:calc(1vh * var(--fs,1))}
+.top{display:flex;align-items:center;gap:1.2vw;padding:1.4vh 2vw;background:linear-gradient(90deg,rgba(91,103,232,.35),rgba(255,138,61,.18));border-bottom:1px solid var(--edge)}
+.title{font-weight:800;font-size:3.4em;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{border-radius:99px;padding:.5vh 1vw;font-weight:800;font-size:2.4em;white-space:nowrap}
+.key{background:linear-gradient(90deg,var(--accent2),var(--accent));color:#fff;box-shadow:0 0 0 0 rgba(255,138,61,.5)}
+.bpm{background:#1E2745;color:var(--gold)}
+.clock{font:700 2.6em ui-monospace,Menlo,monospace;color:var(--muted)}
+.map{display:flex;gap:.6vw;padding:1vh 2vw;flex-wrap:wrap}
+.map span{min-width:3.4vw;text-align:center;padding:.5vh .6vw;border-radius:.8vh;background:#1A2240;color:var(--muted);font-weight:800;font-size:2.2em;transition:all .25s}
+.map span.on{background:linear-gradient(90deg,var(--brand2),var(--brand));color:#fff;transform:scale(1.12);box-shadow:0 4px 18px rgba(91,103,232,.5)}
+.map span.done{opacity:.45}
+main{flex:1;display:grid;grid-template-columns:2fr 1fr;gap:1.6vw;padding:1vh 2vw 1.6vh;min-height:0}
+.now,.next{border-radius:1.6vh;padding:1.8vh 1.6vw;overflow:hidden;min-height:0}
+.now{background:var(--panel);border:2px solid var(--brand2);animation:rise .3s ease-out both}
+.next{background:#10162A;border:1px dashed var(--edge)}
+.lbl{font-weight:800;letter-spacing:.12em;text-transform:uppercase;font-size:2em;margin-bottom:1vh}
+.now .lbl{color:var(--brand)}.next .lbl{color:var(--accent)}
+.line{font-size:4.4em;font-weight:600;line-height:1;margin:0 0 2.2vh;display:flex;flex-wrap:wrap;align-items:flex-end}
+.next .line{font-size:2.8em;color:var(--muted);margin-bottom:1.6vh}
+.seg{display:inline-flex;flex-direction:column;white-space:pre}
+.seg b{color:var(--gold);font-size:.78em;font-weight:800;height:1.1em;line-height:1.1em}
+.nochords .seg b{display:none}
+.msg{margin:0 2vw 1.2vh;padding:1.2vh 1.4vw;border-radius:1.2vh;background:linear-gradient(90deg,#B3261E,#EF4466);color:#fff;font-weight:800;font-size:3em;animation:glow 1.4s infinite}
+.bar{display:flex;gap:.6vw;align-items:center}
+.bar button{background:#1E2745;color:var(--text);border:1px solid var(--edge);border-radius:.8vh;font-weight:800;font-size:1.8em;padding:.5vh .8vw}
+.bar button.on{background:var(--brand2);border-color:var(--brand)}
+#status{font:700 1.4em ui-monospace,monospace;color:var(--muted)}#status.on{color:var(--green)}
+.empty{color:var(--muted);font-size:3em;padding:4vh 0}
+@media (max-aspect-ratio:1/1){main{grid-template-columns:1fr}.next{max-height:30vh}}
+</style></head><body>
+<div class="top">
+  <div class="title" id="title">Waiting for the operator…</div>
+  <span class="pill key" id="key" hidden></span><span class="pill bpm" id="bpm" hidden></span>
+  <div class="bar"><button id="down">♭</button><button id="up">♯</button><button id="capo">Capo 0</button><button id="words">Chords</button><button id="smaller">A−</button><button id="bigger">A+</button></div>
+  <span class="clock" id="clock"></span><span id="status">…</span>
+</div>
+<div class="msg" id="msg" hidden></div>
+<div class="map" id="map"></div>
+<main><div class="now" id="now"><div class="lbl" id="nowLbl">Now</div><div id="nowBody" class="empty">Nothing live yet</div></div>
+<div class="next"><div class="lbl" id="nextLbl">Next</div><div id="nextBody"></div></div></main>
+<script>
+$connectJs
+const \$ = (id) => document.getElementById(id);
+const store = { get: (k, d) => { try { const v = localStorage.getItem('band_' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem('band_' + k, JSON.stringify(v)); } catch (e) {} } };
+let shift = store.get('shift', 0), capo = store.get('capo', 0), chords = store.get('chords', true), fs = store.get('fs', 1);
+const SH = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'], FL = ['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
+const IDX = {C:0,'B#':0,'C#':1,Db:1,D:2,'D#':3,Eb:3,E:4,Fb:4,F:5,'E#':5,'F#':6,Gb:6,G:7,'G#':8,Ab:8,A:9,'A#':10,Bb:10,B:11,Cb:11};
+function tr(ch, by) { if (!by) return ch;
+  return ch.replace(/([A-G](?:#|b)?)/g, (n) => { const i = IDX[n]; if (i === undefined) return n; const j = ((i + by) % 12 + 12) % 12; return (n.includes('b') ? FL : SH)[j]; }); }
+function render(line) {
+  const parts = []; const re = /\\[([^\\]]*)\\]/g; let last = 0, chord = '', m;
+  while ((m = re.exec(line))) { if (m.index > last || chord) parts.push([chord, line.slice(last, m.index)]); chord = m[1]; last = re.lastIndex; }
+  parts.push([chord, line.slice(last)]);
+  const by = shift - capo;
+  return '<div class="line">' + parts.filter(p => p[0] || p[1]).map(p => '<span class="seg"><b>' + esc(tr(p[0], by)) + '</b><span>' + esc(p[1] || (p[0] ? ' ' : '')) + '</span></span>').join('') + '</div>';
+}
+function controls() {
+  \$('capo').textContent = 'Capo ' + capo; \$('words').textContent = chords ? 'Chords' : 'Words only'; \$('words').className = chords ? 'on' : '';
+  document.body.classList.toggle('nochords', !chords); document.body.style.setProperty('--fs', fs);
+  \$('down').className = shift < 0 ? 'on' : ''; \$('up').className = shift > 0 ? 'on' : '';
+  store.set('shift', shift); store.set('capo', capo); store.set('chords', chords); store.set('fs', fs);
+  if (last) draw(last);
+}
+\$('down').onclick = () => { shift--; controls(); }; \$('up').onclick = () => { shift++; controls(); };
+\$('capo').onclick = () => { capo = (capo + 1) % 8; controls(); }; \$('words').onclick = () => { chords = !chords; controls(); };
+\$('bigger').onclick = () => { fs = Math.min(1.8, fs + 0.1); controls(); }; \$('smaller').onclick = () => { fs = Math.max(0.6, fs - 0.1); controls(); };
+setInterval(() => { const d = new Date(); \$('clock').textContent = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }, 1000);
+let last = null, lastNow = '';
+function draw(s) {
+  last = s;
+  const b = s.band || {}, l = s.live || {};
+  const song = b.song;
+  \$('title').textContent = (song ? song.title : b.title) || 'Waiting for the operator…';
+  const key = song && song.key ? tr(song.key, shift) : '';
+  \$('key').hidden = !key; \$('key').textContent = 'Key ' + key + (capo ? ' · play ' + tr(song.key, shift - capo) : '');
+  \$('bpm').hidden = !(song && song.bpm); \$('bpm').textContent = song && song.bpm ? song.bpm + ' bpm' : '';
+  // Road map: the parts in order, this one lit.
+  const seen = []; let cur = -1;
+  (s.slides || []).forEach((x, i) => { const c = (x.code || '').split('·')[0]; if (!seen.length || seen[seen.length - 1].g !== x.group) seen.push({c, g: x.group, from: i}); if (i === s.liveSlide) cur = seen.length - 1; });
+  \$('map').innerHTML = (b.kind === 'song' ? seen : []).map((x, i) => '<span class="' + (i === cur ? 'on' : i < cur ? 'done' : '') + '">' + esc(x.c) + '</span>').join('');
+  const now = b.now;
+  if (now) {
+    \$('nowLbl').textContent = now.label || 'Now';
+    const lines = now.lines.concat(b.then ? b.then.lines : []);
+    const html = lines.map(render).join('');
+    if (html !== lastNow) { const n = \$('now'); n.style.animation = 'none'; n.offsetHeight; n.style.animation = ''; lastNow = html; }
+    \$('nowBody').className = ''; \$('nowBody').innerHTML = html;
+  } else { \$('nowBody').className = 'empty'; \$('nowBody').textContent = 'Nothing live yet'; \$('nowLbl').textContent = 'Now'; }
+  const nx = b.next;
+  \$('nextLbl').textContent = nx ? 'Next · ' + (nx.label || '') : 'Next';
+  \$('nextBody').innerHTML = nx ? nx.lines.slice(0, 4).map(render).join('') : '<div class="empty" style="font-size:2.2em">End of the song</div>';
+  \$('msg').hidden = !l.stageMessage; \$('msg').textContent = l.stageMessage || '';
+}
+controls();
+connect({role: 'viewer', name: 'Band view'}, draw);
+</script></body></html>''';

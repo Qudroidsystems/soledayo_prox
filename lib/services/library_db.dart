@@ -42,7 +42,7 @@ class LibraryDb {
     final dir = await getApplicationSupportDirectory();
     await dir.create(recursive: true);
     final path = '${dir.path}${Platform.pathSeparator}soledayo_prox.db';
-    final db = await factory.openDatabase(path, options: OpenDatabaseOptions(version: 1, onCreate: _create));
+    final db = await factory.openDatabase(path, options: OpenDatabaseOptions(version: 2, onCreate: _create, onUpgrade: _upgrade));
     return _instance = LibraryDb._(db, path);
   }
 
@@ -56,6 +56,7 @@ class LibraryDb {
         copyright TEXT NOT NULL DEFAULT '',
         lyrics TEXT NOT NULL DEFAULT '[]',
         arrangement TEXT NOT NULL DEFAULT '[]',
+        meta TEXT NOT NULL DEFAULT '{}',
         updated_at INTEGER NOT NULL DEFAULT 0
       )''');
     await db.execute('''
@@ -69,6 +70,15 @@ class LibraryDb {
     // A new library starts with the public-domain hymns.
     for (final s in BuiltInHymns.all) {
       await db.insert('songs', s.toRow());
+    }
+  }
+
+  /// Version 2: songs keep a key, tempo, CCLI number and chord charts (meta).
+  static Future<void> _upgrade(Database db, int from, int to) async {
+    if (from < 2) {
+      try {
+        await db.execute("ALTER TABLE songs ADD COLUMN meta TEXT NOT NULL DEFAULT '{}'");
+      } catch (_) {} // already there
     }
   }
 

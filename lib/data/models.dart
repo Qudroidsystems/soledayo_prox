@@ -43,6 +43,7 @@ class Song {
     this.copyright = '',
     this.sections = const [],
     this.arrangement = const [],
+    this.meta = const {},
   });
 
   final int? id;
@@ -55,7 +56,68 @@ class Song {
   /// Section labels in the order they are sung. Empty = the default order (chorus after each verse).
   final List<String> arrangement;
 
-  Song copyWith({int? id, String? title, String? author, String? year, String? copyright, List<SongSection>? sections, List<String>? arrangement}) => Song(
+  /// For the band and song reports: 'key' ("G"), 'bpm', 'ccli' (the CCLI song number), 'chords'
+  /// (section label → the section's lines with chords in [brackets], ChordPro style).
+  final Map<String, dynamic> meta;
+
+  String get key => '${meta['key'] ?? ''}';
+  String get bpm => '${meta['bpm'] ?? ''}';
+  /// The CCLI song number: set on the song, or read from its copyright line ("CCLI Song #1234567").
+  String get ccli {
+    final m = '${meta['ccli'] ?? ''}'.trim();
+    if (m.isNotEmpty) return m;
+    return RegExp(r'CCLI\s*(?:Song)?\s*#?\s*(\d{3,})', caseSensitive: false).firstMatch(copyright)?.group(1) ?? '';
+  }
+
+  /// Chord charts by section label.
+  Map<String, String> get chords => {for (final e in ((meta['chords'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'};
+
+  /// Chord charts as typed in the editor: [Verse 1] headings, then lines with chords in brackets.
+  String get chordsText => chords.entries.map((e) => '[${e.key}]\n${e.value.trim()}').join('\n\n');
+
+  static final _chordHeading =
+      RegExp(r'^\s*\[\s*((?:verse|chorus|refrain|bridge|pre-?chorus|tag|ending|intro|outro|interlude|instrumental)[^\]]*)\]\s*$', caseSensitive: false);
+
+  /// Reads chord charts typed in the editor. Only part names count as headings, so "[G]" stays a chord.
+  static Map<String, String> parseChords(String raw) {
+    final out = <String, String>{};
+    String? label;
+    final buf = <String>[];
+    void flush() {
+      final t = buf.join('\n').trim();
+      if (label != null && t.isNotEmpty) out[label!] = t;
+      buf.clear();
+    }
+
+    for (final line in raw.replaceAll('\r\n', '\n').split('\n')) {
+      final m = _chordHeading.firstMatch(line);
+      if (m != null) {
+        flush();
+        label = m.group(1)!.trim();
+        continue;
+      }
+      buf.add(line.trimRight());
+    }
+    flush();
+    return out;
+  }
+
+  /// The chord chart of [label] (lines with [C] chords), or '' when none.
+  String chordsFor(String label) => chords[label] ?? '';
+
+  Song withMeta(Map<String, dynamic> changes) {
+    final m = Map<String, dynamic>.of(meta);
+    changes.forEach((k, v) {
+      if (v == null || (v is String && v.trim().isEmpty) || (v is Map && v.isEmpty)) {
+        m.remove(k);
+      } else {
+        m[k] = v is String ? v.trim() : v;
+      }
+    });
+    return copyWith(meta: m);
+  }
+
+  Song copyWith({int? id, String? title, String? author, String? year, String? copyright, List<SongSection>? sections, List<String>? arrangement, Map<String, dynamic>? meta}) => Song(
         id: id ?? this.id,
         title: title ?? this.title,
         author: author ?? this.author,
@@ -63,6 +125,7 @@ class Song {
         copyright: copyright ?? this.copyright,
         sections: sections ?? this.sections,
         arrangement: arrangement ?? this.arrangement,
+        meta: meta ?? this.meta,
       );
 
   /// "John Newton · 1779"
@@ -206,6 +269,7 @@ class Song {
         'copyright': copyright,
         'lyrics': jsonEncode(sections.map((s) => s.toJson()).toList()),
         'arrangement': jsonEncode(arrangement),
+        'meta': jsonEncode(meta),
         'updated_at': DateTime.now().millisecondsSinceEpoch,
       };
 
@@ -226,6 +290,13 @@ class Song {
       copyright: r['copyright'] as String? ?? '',
       sections: list(r['lyrics']).map((e) => SongSection.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
       arrangement: list(r['arrangement']).map((e) => e.toString()).toList(),
+      meta: () {
+        try {
+          return Map<String, dynamic>.from((jsonDecode(r['meta'] as String? ?? '{}') as Map?) ?? const {});
+        } catch (_) {
+          return <String, dynamic>{};
+        }
+      }(),
     );
   }
 }
