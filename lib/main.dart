@@ -76,6 +76,12 @@ Future<void> main(List<String> args) async {
     listener.onSuggestion = (v) {
       final p = Presenter.to;
       final singing = follower.on.value && p.liveItem.value?.kind == ScheduleKind.song;
+      if (v.isReference && v.relative) {
+        // "Next verse", "go back a verse": a command, so it always does something visible.
+        if (singing) return;
+        listener.autoLive.value ? p.showVerse(v.ref, live: true) : p.showPassage(v.ref);
+        return;
+      }
       if (v.isReference) {
         if (listener.autoLive.value && v.ref.from != null && !singing) {
           p.showVerse(v.ref, live: true);

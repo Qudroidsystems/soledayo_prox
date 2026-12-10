@@ -2,10 +2,15 @@ import 'bible.dart';
 
 /// A Bible passage heard in the preacher's words.
 class DetectedVerse {
-  const DetectedVerse(this.ref, {required this.how, required this.heard, this.confidence = 1, this.text = '', this.relative = false});
+  const DetectedVerse(this.ref,
+      {required this.how, required this.heard, this.confidence = 1, this.text = '', this.relative = false, this.steps = 0, this.chapterSteps = 0});
 
   /// A step from the passage on the screens ("the next verse"), not a passage named.
   final bool relative;
+
+  /// For a step: how many verses on (+) or back (−), or chapters.
+  final int steps;
+  final int chapterSteps;
 
   final BibleRef ref;
 
@@ -251,10 +256,14 @@ class VerseDetector {
             if (ch >= 1 && ch <= VerseDetector.chapters[c.book]) ref = BibleRef(book: c.book, chapter: ch, from: 1);
           } else {
             final from = verses > 0 ? (c.to ?? c.from ?? 0) + verses : (c.from ?? 1) + verses;
-            if (from >= 1) ref = BibleRef(book: c.book, chapter: c.chapter, from: from);
+            if (from >= 1) {
+              ref = BibleRef(book: c.book, chapter: c.chapter, from: from);
+            } else if (c.chapter > 1) {
+              ref = BibleRef(book: c.book, chapter: c.chapter - 1, from: 1); // the listener finds the chapter's last verse
+            }
           }
           if (ref != null) {
-            out.add(DetectedVerse(ref, how: 'reference', heard: t.sublist(i, used).join(' '), relative: true));
+            out.add(DetectedVerse(ref, how: 'reference', heard: t.sublist(i, used).join(' '), relative: true, steps: verses, chapterSteps: chapters));
             ctx = ref;
             i = used;
             continue;
@@ -267,7 +276,10 @@ class VerseDetector {
   }
 
   static const _forward = {'next', 'following', 'subsequent'};
-  static const _back = {'previous', 'preceding', 'prior'};
+  static const _back = {'previous', 'preceding', 'prior', 'previews'};
+
+  /// "verse" as speech engines sometimes write it after "next" / "previous".
+  static const _verseHeard = {'verse', 'verses', 'scripture', 'first', 'birth', 'vers', 'worse', 'purse', 'nurse', 'vs'};
 
   /// A step through the passage at [i]: (verses, chapters, next index), or null.
   /// "next verse", "the following verse", "verse after that", "one more verse", "another verse",
@@ -280,7 +292,7 @@ class VerseDetector {
     if (_forward.contains(a) || _back.contains(a)) {
       final sign = _forward.contains(a) ? 1 : -1;
       if (b == 'chapter') return (0, sign, i + 2);
-      if (b == 'verse' || b == 'verses' || b == 'scripture') return (sign, 0, i + 2);
+      if (_verseHeard.contains(b)) return (sign, 0, i + 2);
       // "the next two verses" is the next verse (and the one after: shown from the first)
       if (_num(b) != null && c == 'verses') return (sign, 0, i + 3);
     }
@@ -290,6 +302,8 @@ class VerseDetector {
     }
     // "one more verse", "another verse"
     if ((a == '1' && b == 'more' && c == 'verse') || (a == 'another' && b == 'verse')) return (1, 0, a == '1' ? i + 3 : i + 2);
+    // "forward a verse", "forward one verse", "go on a verse"
+    if ((a == 'forward' || a == 'on' || a == 'ahead') && (b == 'a' || b == '1') && (c == 'verse' || c == 'more')) return (1, 0, i + 3);
     // "go back a verse", "back one verse", "back 2 verses", "back up a verse"
     if (a == 'back') {
       var k = i + 1;

@@ -162,6 +162,7 @@ class VerseListener extends GetxService {
   final StringBuffer _transcript = StringBuffer();
   BibleRef? _context;
   int _stepsDone = 0; // "next verse" steps already acted on in the phrase being heard
+  String _stepPhrase = '';
   final Map<String, int> _recent = {}; // label → when suggested (to avoid repeats)
   DateTime _lastQuoteCheck = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -473,8 +474,11 @@ class VerseListener extends GetxService {
     void found(DetectedVerse v) {
       // "John 3…" may still become "John 3:16": wait for the end of the phrase.
       if (v.ref.from == null && !finished) return;
+      // Still in the last words heard, already offered: it must not pull the place back
+      // (after "John 3:16 … the next verse", John 3:16 is still in the last 30 words).
+      if (!v.relative && _recent.containsKey(v.ref.label)) return;
       final verses = b?.verses(v.ref) ?? const [];
-      if (b != null && verses.isEmpty) return; // no such verse: misheard
+      if (b != null && (verses.isEmpty || (v.ref.from != null && v.ref.from! > b.verseCount(v.ref.book, v.ref.chapter)))) return; // no such verse: misheard
       spokeReference = true;
       _context = v.ref;
       _offer(v);
@@ -497,8 +501,13 @@ class VerseListener extends GetxService {
     // …and, in the phrase being said now, ones that lean on the passage being read: "verse 17",
     // "chapter 4", and once the phrase is finished "the next verse".
     if (phrase.trim().isNotEmpty) {
+      // A new phrase (the engine may start one without finishing the last): count its steps afresh.
+      final said = phrase.toLowerCase().trim();
+      final head = _stepPhrase.length < 12 ? _stepPhrase : _stepPhrase.substring(0, 12);
+      if (_stepPhrase.isEmpty || !said.startsWith(head)) _stepsDone = 0;
+      _stepPhrase = said;
       var step = 0;
-      for (var v in VerseDetector.references(phrase, context: _context, relative: true)) {
+      for (final v in VerseDetector.references(phrase, context: _context, relative: true)) {
         if (!v.relative) {
           found(v);
           continue;
@@ -506,17 +515,18 @@ class VerseListener extends GetxService {
         // "the next verse": acted on as soon as it is heard, once (the phrase is read again as it grows).
         if (step++ < _stepsDone) continue;
         _stepsDone++;
-        // Past the end of the chapter: on to the next chapter's first verse.
-        if (b != null && v.ref.from != null && b.verses(v.ref).isEmpty && v.ref.from! > 1) {
-          final next = BibleRef(book: v.ref.book, chapter: v.ref.chapter + 1, from: 1);
-          if (b.verses(next).isEmpty) continue;
-          v = DetectedVerse(next, how: v.how, heard: v.heard, relative: true);
-        }
-        _recent.remove(v.ref.label); // going back and forth over the same verses is fine
-        found(v);
+        // Each step goes on from where the last one left the screens, over chapter ends both ways.
+        final from = _context;
+        final to = from == null ? null : (b == null ? v.ref : stepFrom(b, from, v.steps, v.chapterSteps));
+        if (to == null) continue;
+        _recent.remove(to.label); // going back and forth over the same verses is fine
+        found(DetectedVerse(to, how: v.how, heard: v.heard, relative: true, steps: v.steps, chapterSteps: v.chapterSteps));
       }
     }
-    if (finished) _stepsDone = 0;
+    if (finished) {
+      _stepsDone = 0;
+      _stepPhrase = '';
+    }
     // Paraphrases and verses read from any version: ranked against every verse, about once a second.
     final now0 = DateTime.now();
     if (b != null && (finished || now0.difference(_lastRank).inMilliseconds > 1200)) {
@@ -565,6 +575,27 @@ class VerseListener extends GetxService {
         ], finished: finished, ms: 0);
       }
     }
+  }
+
+  /// [steps] verses on (or back) from [c], or [chapters] chapters (to the first verse), across
+  /// chapter ends; null past the start or end of the book.
+  static BibleRef? stepFrom(Bible b, BibleRef c, int steps, int chapters) {
+    final last = b.chapterCount(c.book);
+    if (chapters != 0) {
+      final ch = c.chapter + chapters;
+      return ch >= 1 && ch <= last ? BibleRef(book: c.book, chapter: ch, from: 1) : null;
+    }
+    var ch = c.chapter;
+    var v = (steps > 0 ? (c.to ?? c.from ?? 0) : (c.from ?? 1)) + steps;
+    while (v > b.verseCount(c.book, ch)) {
+      v -= b.verseCount(c.book, ch);
+      if (++ch > last) return null;
+    }
+    while (v < 1) {
+      if (--ch < 1) return null;
+      v += b.verseCount(c.book, ch);
+    }
+    return BibleRef(book: c.book, chapter: ch, from: v);
   }
 
   /// Whether [r] is within the passage on the screens.
