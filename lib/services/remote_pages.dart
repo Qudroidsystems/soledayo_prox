@@ -268,11 +268,24 @@ const showTimer = new URLSearchParams(location.search).has('timer');
 let cur = {};
 setInterval(() => { const l = cur; if (!showTimer || !l.timerSource) { \$('timer').style.display = 'none'; return; }
   const left = timerLeft(l); \$('timer').style.display = 'block'; \$('timer').textContent = fmtLeft(left); \$('timer').style.color = timerColor(l, left); }, 250);
-connect({role: 'viewer', name: 'Livestream lower third'}, (s) => {
+let lastState = null, lastCap = {};
+const LOOKS = {gold: ['rgba(10,14,19,.84)', '#fff', '#FFB020', '#111'], brand: ['linear-gradient(90deg,rgba(91,103,232,.9),rgba(138,150,255,.9))', '#fff', 'linear-gradient(90deg,#F0610F,#FF8A3D)', '#fff'],
+  light: ['linear-gradient(90deg,rgba(255,255,255,.95),rgba(238,241,255,.95))', '#141A2E', 'linear-gradient(90deg,#4B57D6,#8A96FF)', '#fff'], sunset: ['linear-gradient(90deg,rgba(42,11,58,.9),rgba(90,20,38,.9))', '#fff', 'linear-gradient(90deg,#FF8A3D,#FFB15C)', '#111']};
+function drawLower(s) {
+  lastState = s; if (s.cap) lastCap = s.cap;
   const l = s.live || {}; cur = l;
+  const st = s.stream || {};
+  const look = LOOKS[st.look] || LOOKS.gold, size = st.size || 1;
+  \$('band').style.background = look[0]; \$('band').style.color = look[1]; \$('tag').style.background = look[2]; \$('tag').style.color = look[3];
+  \$('band').style.fontSize = (3.9 * size) + 'vh'; \$('tag').style.fontSize = (2.4 * size) + 'vh';
+  \$('wrap').style.alignItems = st.align === 'center' ? 'center' : 'flex-start'; \$('band').style.textAlign = st.align === 'center' ? 'center' : 'left';
   // Parallel Bible versions: only the main one fits on a livestream band.
-  const words = (l.text || '').replace(/\\u2060/g, '').split('\\n⸻\\n')[0].trim();
-  const on = words && !l.black && !l.logo && !l.clearText;
+  let words = (l.text || '').replace(/\\u2060/g, '').split('\\n⸻\\n')[0].trim();
+  if ((l.kind === 'song' && st.songs === false) || (l.kind === 'scripture' && st.scripture === false)) words = '';
+  let on = words && !l.black && !l.logo && !l.clearText;
+  if (!on && st.captions && !l.black && (lastCap.text || '').trim()) {
+    \$('wrap').className = 'on'; \$('band').textContent = lastCap.text; \$('tag').style.display = 'none'; return;
+  }
   \$('wrap').className = on ? 'on' : '';
   if (!on) return;
   // Two long lines at most on a livestream: join the slide's lines in pairs.
@@ -281,5 +294,6 @@ connect({role: 'viewer', name: 'Livestream lower third'}, (s) => {
   \$('band').textContent = pairs.join('\\n');
   \$('tag').textContent = l.kind === 'scripture' ? (l.footer || l.group || '') : (l.itemTitle || '');
   \$('tag').style.display = \$('tag').textContent ? 'block' : 'none';
-});
+}
+connect({role: 'viewer', name: 'Livestream lower third'}, drawLower, null, (m) => { if (m.type === 'cap') { lastCap = m; if (lastState) drawLower(lastState); } });
 </script></body></html>''';

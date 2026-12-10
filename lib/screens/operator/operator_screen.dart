@@ -179,7 +179,7 @@ class _TopBar extends StatelessWidget {
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             const _OutputToggle(kind: OutputKind.main, label: 'Audience', icon: CupertinoIcons.desktopcomputer),
             const _OutputToggle(kind: OutputKind.stage, label: 'Stage', icon: CupertinoIcons.tv),
-            _BarIcon(label: 'NDI', icon: CupertinoIcons.dot_radiowaves_left_right, tooltip: 'NDI output for livestream software: coming in a later update', onTap: null),
+            const _NdiToggle(),
           ]),
         ),
         Obx(() {
@@ -477,6 +477,40 @@ class _OutputToggle extends StatelessWidget {
           onTap: may ? () => on ? out.close(kind) : out.open(kind) : null,
         ),
       ]);
+    });
+  }
+}
+
+/// NDI output on and off: the main output and the see-through lower third for vMix, OBS (DistroAV) and Qudroid.
+class _NdiToggle extends StatelessWidget {
+  const _NdiToggle();
+
+  @override
+  Widget build(BuildContext context) {
+    final out = OutputService.to;
+    final ch = out.channel(OutputKind.ndi);
+    return Obx(() {
+      final status = ch.status.value;
+      final on = status == OutputStatus.running || status == OutputStatus.starting;
+      final may = Account.to.can('outputs.manage');
+      return _BarIcon(
+        label: status == OutputStatus.failed ? 'NDI!' : 'NDI',
+        icon: CupertinoIcons.dot_radiowaves_left_right,
+        on: on,
+        tooltip: on
+            ? 'Stop NDI ("SoleXpro Main" and "SoleXpro Lower Third")'
+            : 'Send the output and a see-through lower third over NDI, for vMix, OBS (DistroAV) and Qudroid',
+        onTap: may
+            ? () {
+                if (on) {
+                  out.close(OutputKind.ndi);
+                } else {
+                  out.open(OutputKind.ndi);
+                }
+                Store.setNdiOn(!on);
+              }
+            : null,
+      );
     });
   }
 }

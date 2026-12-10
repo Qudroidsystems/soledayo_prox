@@ -5,6 +5,7 @@ import '../../core/cockpit.dart';
 import '../../widgets/motion.dart';
 import 'captions_dialog.dart';
 import 'follow_dialog.dart';
+import 'livestream_dialog.dart';
 
 /// One of the service tools in the Tools window.
 class ServiceTool {
@@ -27,6 +28,7 @@ class ServiceToolsDialog extends StatelessWidget {
   static List<ServiceTool> get tools => [
         ServiceTool(CupertinoIcons.captions_bubble_fill, 'Live captions', 'Subtitles of the sermon, translated', CaptionsDialog.color, CaptionsDialog.open),
         ServiceTool(CupertinoIcons.qrcode_viewfinder, 'Follow along', 'A QR code for phones: verses, lyrics, notes', FollowDialog.color, FollowDialog.open),
+        ServiceTool(CupertinoIcons.dot_radiowaves_left_right, 'Livestream', 'NDI output and lower thirds for the stream', LivestreamDialog.color, LivestreamDialog.open),
       ];
 
   @override

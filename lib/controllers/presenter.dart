@@ -2073,6 +2073,7 @@ class Presenter extends GetxService {
     for (final c in list) {
       if (c.role == 'output' && c.local) OutputService.to.markConnected(OutputKind.main);
       if (c.role == 'stage' && c.local) OutputService.to.markConnected(OutputKind.stage);
+      if (c.role == 'ndi' && c.local) OutputService.to.markConnected(OutputKind.ndi);
       if (c.role == 'led' && c.local && c.ledId.isNotEmpty) OutputService.to.markLedConnected(c.ledId);
       if (c.role == 'remote' && c.canControl && !before.contains(c.id)) _say('${c.name} connected as a remote');
       if (c.role == 'operator' && c.canControl && !before.contains(c.id)) _say('${c.name} joined as an operator (${OperatorLanes.label(c.lane)})');

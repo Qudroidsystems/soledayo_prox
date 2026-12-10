@@ -44,6 +44,10 @@ class Store {
   static Set<String> get removedBundledBibles => {for (final x in (_box.read<List>('removed_bundled_bibles') ?? const [])) '$x'};
   static Future<void> setRemovedBundledBibles(List<String> v) => _box.write('removed_bundled_bibles', v);
 
+  /// NDI output on: opened again when SoleXpro starts.
+  static bool get ndiOn => _box.read<bool>('ndi_on') ?? false;
+  static Future<void> setNdiOn(bool v) => _box.write('ndi_on', v);
+
   /// Transcription: 'local' (the computer's own speech recognition) or 'deepgram' (cloud).
   static String get transcribeEngine => _box.read<String>('transcribe_engine') ?? 'local';
   static Future<void> setTranscribeEngine(String v) => _box.write('transcribe_engine', v);

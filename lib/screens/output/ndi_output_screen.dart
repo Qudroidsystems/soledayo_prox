@@ -45,6 +45,8 @@ class _NdiOutputScreenState extends State<NdiOutputScreen> {
   late final _Feed _lower = _Feed('LOWER THIRD', NdiSender.create(NdiOutputScreen.lowerName));
   Timer? _timer;
   Worker? _watch;
+  Worker? _watchCaption;
+  Worker? _watchStream;
   bool _busy = false;
   int _frames = 0;
   int _fps = 0;
@@ -59,6 +61,8 @@ class _NdiOutputScreenState extends State<NdiOutputScreen> {
     stdout.writeln(NdiSender.available ? 'NDI: sending "${NdiOutputScreen.mainName}" and "${NdiOutputScreen.lowerName}"' : 'NDI: ${NdiSender.problem}');
     // The lower third only moves for a moment after each change; in between its last frame is repeated.
     _watch = ever(c.live, (_) => _lower.liveUntil = DateTime.now().add(const Duration(milliseconds: 900)));
+    _watchCaption = ever(c.caption, (_) => _lower.liveUntil = DateTime.now().add(const Duration(milliseconds: 900)));
+    _watchStream = ever(c.extras, (_) => _lower.liveUntil = DateTime.now().add(const Duration(milliseconds: 900)));
     _timer = Timer.periodic(const Duration(microseconds: 1000000 ~/ NdiOutputScreen.fps), (_) => _tick());
   }
 
@@ -128,6 +132,8 @@ class _NdiOutputScreenState extends State<NdiOutputScreen> {
   void dispose() {
     _timer?.cancel();
     _watch?.dispose();
+    _watchCaption?.dispose();
+    _watchStream?.dispose();
     _main.sender?.dispose();
     _lower.sender?.dispose();
     super.dispose();
@@ -190,7 +196,11 @@ class _NdiOutputScreenState extends State<NdiOutputScreen> {
               _page(_main, ColoredBox(color: Colors.black, child: c.connected.value ? SlideView(state: l, playVideo: true, forceMute: true) : null),
                   seeThrough: false),
               const SizedBox(width: 12),
-              _page(_lower, Material(type: MaterialType.transparency, child: LowerThirdView(state: l)), seeThrough: true),
+              _page(_lower, Material(type: MaterialType.transparency, child: LowerThirdView(
+                    state: l,
+                    stream: c.extras['stream'] is Map ? Map<String, dynamic>.from(c.extras['stream'] as Map) : const {},
+                    caption: Map<String, dynamic>.of(c.caption),
+                  )), seeThrough: true),
             ]);
           }),
           const Spacer(),
