@@ -21,6 +21,7 @@ import '../services/emphasis.dart';
 import '../services/license_service.dart';
 import '../services/bible_store.dart';
 import '../services/hub_server.dart';
+import '../services/presenter_cloud.dart';
 import '../services/library_db.dart';
 import '../services/media_store.dart';
 import '../services/operator_link.dart';
@@ -231,6 +232,12 @@ class Presenter extends GetxService {
       onCommand: _onRemote,
       onClientsChanged: _onClients,
       operatorExtra: operatorExtra,
+      info: () => {
+        'name': Get.isRegistered<PresenterCloud>() ? PresenterCloud.to.name.value : PresenterCloud.computerName(),
+        'version': AppConfig.version,
+        'features': PresenterCloud.features(),
+        if (Get.isRegistered<PresenterCloud>()) 'id': PresenterCloud.to.device,
+      },
     );
     operatorApprove.value = Store.operatorApprove;
     if (Get.isRegistered<OperatorLink>()) {
@@ -1822,6 +1829,9 @@ class Presenter extends GetxService {
   }
 
   // =================================================================== phones and windows
+
+  /// A command from a phone whose words come through the church server (see PresenterCloud).
+  void remoteCommand(Map<String, dynamic> m, HubClient from) => _onRemote(m, from);
 
   void _onRemote(Map<String, dynamic> m, HubClient from) {
     int idx() => (m['index'] as num?)?.toInt() ?? -1;
