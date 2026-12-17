@@ -446,6 +446,7 @@ class _ControlBarState extends State<ControlBar> {
               color: ReadAloud.to.speaking.value || ReadAloud.to.autoRead.value ? k.accent : null,
               tooltip: 'The computer reads the passage on the screens, in the voice you choose',
               onPressed: () => ReadAloudDialog.open(context)),
+          const ReadAloudQuick(),
           CButton('Themes', icon: Icons.style_outlined, onPressed: () => ThemeEditor.open(context)),
           CButton('Templates', icon: Icons.auto_awesome_mosaic_outlined, color: k.cyan, onPressed: () => TemplateGallery.open(context)),
           CButton(p.nameTag.value.isEmpty ? 'Name tag' : 'Name tag (on)',

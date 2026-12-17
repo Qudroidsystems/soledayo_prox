@@ -14,6 +14,7 @@ import '../data/strongs.dart';
 import '../data/verse_detector.dart';
 import 'deepgram_transcriber.dart';
 import 'mac_speech.dart';
+import 'speech_settings.dart';
 
 /// Listens to the preacher through the laptop's microphone (or the sound desk feed) and suggests
 /// the Bible passages it hears: spoken references ("Romans eight twenty-eight") and verses being
@@ -56,8 +57,12 @@ class VerseListener extends GetxService {
   final RxBool autoPreview = false.obs;
 
   /// Scripture follows the sermon: a spoken reference ("John three sixteen") goes straight to the
-  /// screen (live). Semantic matches never go live by themselves.
-  final RxBool autoLive = true.obs;
+  /// screen (live). Semantic matches never go live by themselves. Kept between services.
+  RxBool get autoLive => SpeechSettings.to.autoLive;
+
+  /// Deepgram could not be reached, so the computer's own recognition is listening until it can.
+  final RxBool onComputer = false.obs;
+  Timer? _retryCloud;
 
   /// A verse found from what the preacher says (a quote, a paraphrase, a well-known phrase):
   /// 'ask' shows a card to put it up, 'auto' puts it up by itself (live when Auto-live is on),
@@ -253,18 +258,30 @@ class VerseListener extends GetxService {
     if (b != null) Future<void>.delayed(const Duration(milliseconds: 50), () => ScriptureMatcher.warm(b));
     if (Strongs.loaded == null) Strongs.load().ignore();
     CrashLog.note('Listen start (${engine.value})');
-    if (engine.value == 'deepgram') {
+    final ss = SpeechSettings.to;
+    if (engine.value == 'deepgram' && !onComputer.value) {
       _wanted = true;
       final c = _cloud = DeepgramTranscriber(
         onWords: (w, fin) => handleWords(w, isFinal: fin),
         onError: (m) => error.value = m,
         onLevel: (v) => level.value = v,
+        gainDb: () => ss.gainDb.value,
         onClosed: () {
           // Network dropped: try again in a moment while still wanted.
           if (_wanted && engine.value == 'deepgram') Future<void>.delayed(const Duration(seconds: 2), () => _wanted ? _restartCloud() : null);
         },
       );
-      await c.start(apiKey: Store.deepgramKey, model: Store.deepgramModel, language: Store.transcribeLanguage, deviceId: Store.micDevice);
+      await c.start(
+        apiKey: Store.deepgramKey,
+        model: Store.deepgramModel,
+        language: Store.transcribeLanguage,
+        deviceId: Store.micDevice,
+        boost: ss.boostWords(versions: versions?.call() ?? const []),
+      );
+      if (error.value != null && c.unreachable && ss.fallback.value && _cloud == c) {
+        await _fallBack(error.value!);
+        return;
+      }
       listening.value = error.value == null;
       if (!listening.value) _wanted = false;
       return;
@@ -273,6 +290,59 @@ class VerseListener extends GetxService {
     _wanted = true;
     await _listen();
   }
+
+  /// The Bible versions the church has (abbreviations), for the recogniser to expect.
+  List<String> Function()? versions;
+
+  /// No internet: listen with the computer's own recognition, and go back to Deepgram once it answers again.
+  Future<void> _fallBack(String why) async {
+    CrashLog.note('Deepgram unreachable ($why): listening on this computer');
+    final c = _cloud;
+    _cloud = null;
+    c?.dispose();
+    onComputer.value = true;
+    error.value = null;
+    if (!await _init()) {
+      onComputer.value = false;
+      error.value = why;
+      listening.value = false;
+      _wanted = false;
+      return;
+    }
+    _wanted = true;
+    await _listen();
+    _retryCloud?.cancel();
+    _retryCloud = Timer.periodic(const Duration(seconds: 30), (_) async {
+      if (!_wanted || !onComputer.value) {
+        _retryCloud?.cancel();
+        return;
+      }
+      try {
+        final found = await InternetAddress.lookup('api.deepgram.com').timeout(const Duration(seconds: 5));
+        if (found.isEmpty || !_wanted || !onComputer.value) return;
+      } catch (_) {
+        return; // still offline
+      }
+      _retryCloud?.cancel();
+      CrashLog.note('Deepgram reachable again');
+      await _stopLocal();
+      onComputer.value = false;
+      if (_wanted) await start();
+    });
+  }
+
+  Future<void> _stopLocal() async {
+    if (_mac != null) {
+      await _mac!.stop();
+      return;
+    }
+    try {
+      await _speech.stop();
+    } catch (_) {}
+  }
+
+  /// Applies the input gain while listening (Deepgram reads it with each piece of audio).
+  void gainChanged() => _mac?.setGain(SpeechSettings.to.gainDb.value);
 
   Future<void> _restartCloud() async {
     await _cloud?.stop();
@@ -283,6 +353,8 @@ class VerseListener extends GetxService {
 
   Future<void> stop() async {
     _wanted = false;
+    _retryCloud?.cancel();
+    onComputer.value = false;
     listening.value = false;
     level.value = 0;
     final c = _cloud;
@@ -308,7 +380,14 @@ class VerseListener extends GetxService {
     if (mac != null) {
       CrashLog.note('Mac speech: start');
       try {
-        final r = await mac.start(locale: _macLocale);
+        final ss = SpeechSettings.to;
+        final r = await mac.start(
+          locale: _macLocale,
+          onDevice: ss.onDevice.value,
+          device: Store.micDevice,
+          gainDb: ss.gainDb.value,
+          words: ss.boostWords(versions: versions?.call() ?? const []),
+        );
         CrashLog.note('Mac speech: $r');
         if (r == 'ok') {
           listening.value = true;
@@ -357,7 +436,7 @@ class VerseListener extends GetxService {
         stop();
         return;
       }
-      if (_wanted) {
+      if (_wanted && (engine.value != 'deepgram' || onComputer.value)) {
         Future<void>.delayed(const Duration(milliseconds: 300), _listen);
       } else {
         listening.value = false;
@@ -370,6 +449,8 @@ class VerseListener extends GetxService {
   /// Words from a speech engine (the computer's own, or Deepgram): the phrase so far, and whether
   /// it is finished.
   void handleWords(String words, {required bool isFinal}) {
+    // Sound-alike fixes for this church's voices ("jon" → "John").
+    words = SpeechSettings.to.fix(words);
     final text = '$_finalText $words';
     if (isFinal) {
       _finalText = _tail(text, 60);
@@ -538,7 +619,7 @@ class VerseListener extends GetxService {
     // A finished phrase that is (close to) a verse: "all things work together for good",
     // "no weapon formed against you shall prosper".
     if (b != null && finished && !spokeReference && phraseMode.value != 'off') {
-      final v = phraseVerse(b, phrase);
+      final v = phraseVerse(b, phrase, meaning: SpeechSettings.to.paraphrase.value);
       if (v != null && !_onScreen(v.ref)) {
         _offer(v);
         _consider([
@@ -608,11 +689,12 @@ class VerseListener extends GetxService {
   }
 
   /// The verse a finished [phrase] quotes or paraphrases, when one stands out; null when unsure.
-  static DetectedVerse? phraseVerse(Bible b, String phrase) {
+  /// [meaning]: also verses close in meaning (paraphrases), not only the verse's own words.
+  static DetectedVerse? phraseVerse(Bible b, String phrase, {bool meaning = true}) {
     final said = phrase.trim();
     if (said.isEmpty) return null;
     // Close in meaning, weighed by what was said (a short line from a long verse still counts).
-    final r = ScriptureMatcher.of(b).rank(said, limit: 3, focus: 0.7, floor: 0.5);
+    final r = meaning ? ScriptureMatcher.of(b).rank(said, limit: 3, focus: 0.7, floor: 0.5) : const <VerseCandidate>[];
     if (r.isNotEmpty) {
       final top = r.first;
       final clear = r.length < 2 || top.confidence - r[1].confidence >= 0.1;

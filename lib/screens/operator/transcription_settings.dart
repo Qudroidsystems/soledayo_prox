@@ -6,6 +6,7 @@ import '../../core/cockpit.dart';
 import '../../core/storage.dart';
 import '../../services/deepgram_transcriber.dart';
 import '../../services/verse_listener.dart';
+import 'speech_setup_dialog.dart';
 
 /// Settings › Transcription: the computer's own speech recognition or Deepgram, the API key,
 /// model, language and which input to listen to.
@@ -134,8 +135,14 @@ class _TranscriptionSettingsState extends State<TranscriptionSettings> {
         if (!cloud)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text('Uses the input chosen in System Settings › Sound › Input.', style: TextStyle(color: k.muted, fontSize: 11)),
+            child: Text('Choose the input, gain and offline speech in Live scripture setup.', style: TextStyle(color: k.muted, fontSize: 11)),
           ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: () => SpeechSetupDialog.open(context),
+          icon: const Icon(Icons.tune_rounded, size: 16),
+          label: const Text('Live scripture setup…'),
+        ),
       ]);
     });
   }
