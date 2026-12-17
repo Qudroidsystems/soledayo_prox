@@ -52,6 +52,9 @@ class HubServer {
   /// Each handler answers the request and returns true, or returns false to pass it on.
   static final List<Future<bool> Function(HttpRequest req, bool trusted)> api = [];
 
+  /// Told about each file a second operator copied here (media name).
+  static void Function(String rel)? onUploaded;
+
   final int port;
 
   /// Current PIN for phones.
@@ -203,7 +206,9 @@ class HubServer {
     final res = req.response;
     final rel = req.uri.queryParameters['name'] ?? '';
     final ok = (req.connectionInfo?.remoteAddress.isLoopback ?? false) || req.headers.value('x-prox-pin') == pin();
-    if (!ok || !MediaStore.isSafe(rel) || MediaStore.typeOf(rel).isEmpty) {
+    // Pictures and videos, and a designed deck's design.json / meta.json (its timing and title).
+    final deckFile = RegExp(r'^pres_[\w]+/(design|meta)\.json$').hasMatch(rel);
+    if (!ok || !MediaStore.isSafe(rel) || (MediaStore.typeOf(rel).isEmpty && !deckFile)) {
       res.statusCode = ok ? HttpStatus.badRequest : HttpStatus.forbidden;
       await req.drain<void>();
       await res.close();
@@ -216,6 +221,7 @@ class HubServer {
       await req.cast<List<int>>().pipe(part.openWrite());
       await part.rename(f.path);
       res.statusCode = HttpStatus.ok;
+      onUploaded?.call(rel);
     } catch (_) {
       res.statusCode = HttpStatus.internalServerError;
     }

@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 
 import '../controllers/presenter.dart';
+import 'sermon_points.dart';
 import '../data/models.dart';
 
 /// Something that went live during the service.
@@ -127,6 +128,8 @@ class ServiceLog extends GetxService {
   List<UsedScripture> get scriptures {
     final out = <String, UsedScripture>{};
     for (final e in entries.where((e) => e.kind == 'scripture')) {
+      // Sermon points and quotes are shown like scripture but are not Bible passages.
+      if (e.title == SermonPoints.itemTitle || e.title == SermonPoints.quoteTitle) continue;
       final ref = e.group.isNotEmpty ? e.group : e.title;
       if (ref.trim().isEmpty) continue;
       final words = e.text.replaceAll(ParallelText.columnsMark, '').split(ParallelText.separator).first.trim();

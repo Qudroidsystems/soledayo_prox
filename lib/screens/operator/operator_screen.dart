@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 import '../../controllers/account.dart';
+import '../../controllers/dock.dart';
 import '../../controllers/led_wall.dart';
 import '../../controllers/presenter.dart';
 import '../../core/cockpit.dart';
@@ -14,7 +15,9 @@ import '../../core/config.dart';
 import '../../core/fonts.dart';
 import '../../core/storage.dart';
 import '../../services/crash_log.dart';
+import '../../services/ai_assist.dart';
 import '../../services/hardware_control.dart';
+import '../../services/output_history.dart';
 import '../../services/output_service.dart';
 import '../../services/connect_hub.dart';
 import '../../services/operator_link.dart';
@@ -29,6 +32,8 @@ import 'account_screens.dart';
 import 'church_tools.dart';
 import 'team_dialog.dart';
 import 'connect_dialog.dart';
+import 'ai_cards.dart';
+import 'command_palette.dart';
 import 'dock_view.dart';
 import 'message_dialog.dart';
 import 'studio_panels.dart';
@@ -89,13 +94,61 @@ class _OperatorScreenState extends State<OperatorScreen> {
     super.dispose();
   }
 
+  static const _digits = [
+    PhysicalKeyboardKey.digit1,
+    PhysicalKeyboardKey.digit2,
+    PhysicalKeyboardKey.digit3,
+    PhysicalKeyboardKey.digit4,
+    PhysicalKeyboardKey.digit5,
+    PhysicalKeyboardKey.digit6,
+    PhysicalKeyboardKey.digit7,
+    PhysicalKeyboardKey.digit8,
+    PhysicalKeyboardKey.digit9,
+  ];
+
   /// Arrow keys / space / Esc / B / L drive the screens, unless the operator is typing.
   KeyEventResult _onKey(KeyEvent e) {
     if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final hw = HardwareKeyboard.instance;
+    final mod = hw.isMetaPressed || hw.isControlPressed;
+    // ⌘K / Ctrl+K opens the search from anywhere, even from a text box.
+    if (e is KeyDownEvent && mod && e.logicalKey == LogicalKeyboardKey.keyK) {
+      CommandPalette.open(context);
+      return KeyEventResult.handled;
+    }
     // Typing in any text box: the focus sits on the Focus widget inside the EditableText, so
     // look up from it too (Space, L and B are letters there, not shortcuts).
     final ctx = FocusManager.instance.primaryFocus?.context;
     if (ctx != null && (ctx.widget is EditableText || ctx.findAncestorWidgetOfExactType<EditableText>() != null)) return KeyEventResult.ignored;
+    if (e is KeyDownEvent) {
+      // ⌘Z / Ctrl+Z undoes the last change on the screens; with Shift, redo.
+      if (mod && e.logicalKey == LogicalKeyboardKey.keyZ) {
+        hw.isShiftPressed ? OutputHistory.to.redo() : OutputHistory.to.undo();
+        return KeyEventResult.handled;
+      }
+      // Esc while a verse counts down to going live: cancel it (not "clear the words").
+      if (!hw.isShiftPressed && e.logicalKey == LogicalKeyboardKey.escape && AiAssist.to.cancelPending()) {
+        return KeyEventResult.handled;
+      }
+      // Shift+Esc: panic, everything to the logo.
+      if (hw.isShiftPressed && e.logicalKey == LogicalKeyboardKey.escape) {
+        OutputHistory.to.panic();
+        return KeyEventResult.handled;
+      }
+      // ⌘⌥1…9 / Ctrl+Alt+1…9: saved workspaces (by the key's place, since ⌥ changes the character).
+      if (mod && hw.isAltPressed) {
+        final n = _digits.indexOf(e.physicalKey);
+        if (n >= 0) {
+          final d = DockController.to;
+          if (n >= d.workspaceNames.length) {
+            Presenter.to.say('No workspace ${n + 1} yet: save one in DOCKS');
+          } else if (!d.applyWorkspace(d.workspaceNames[n])) {
+            Presenter.to.say('Unlock the layout to switch workspace');
+          }
+          return KeyEventResult.handled;
+        }
+      }
+    }
     // Keys learned in Tools › Controllers (clickers, foot pedals, spare keys) come first.
     if (HardwareControl.to.handleKey(e)) return KeyEventResult.handled;
     final p = Presenter.to;
@@ -144,7 +197,12 @@ class _OperatorScreenState extends State<OperatorScreen> {
           ),
         ),
           // Verses found from what the preacher said, waiting for a yes.
-          const Positioned(right: 18, bottom: 64, child: PhraseAsks()),
+          // Above them: a verse counting down before it goes live, a song being sung that is not live.
+          const Positioned(
+            right: 18,
+            bottom: 64,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [AiCards(), PhraseAsks()]),
+          ),
           // Team logins: the PIN pad over the console when nobody is signed in.
           const TeamLock(),
         ]),
@@ -178,6 +236,8 @@ class _TopBar extends StatelessWidget {
         const Wordmark(size: 14),
         const SizedBox(width: 18),
         const DocksMenu(),
+        const SizedBox(width: 8),
+        const _SearchPill(),
         const SizedBox(width: 14),
         Flexible(
           child: Obx(() => Text(p.serviceName.value, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 12))),
@@ -197,6 +257,8 @@ class _TopBar extends StatelessWidget {
             const SizedBox(width: 6),
             _WordToggle('LOGO', on: p.logo.value, tooltip: 'Show the church logo (L)', onTap: p.toggleLogo),
             _WordToggle('BLACK', on: p.black.value, tooltip: 'Blank the screen (B)', onTap: p.toggleBlack),
+            _WordToggle('PANIC', on: false, tooltip: 'Everything off to the logo (Shift+Esc). Undo brings it back.', onTap: OutputHistory.to.panic),
+            const _UndoButton(),
           ]);
         }),
         const SizedBox(width: 10),
@@ -914,6 +976,75 @@ class _RecordButton extends StatelessWidget {
           ],
         ),
       ]);
+    });
+  }
+}
+
+/// The search box in the top bar: opens the command palette (⌘K / Ctrl+K).
+class _SearchPill extends StatefulWidget {
+  const _SearchPill();
+
+  @override
+  State<_SearchPill> createState() => _SearchPillState();
+}
+
+class _SearchPillState extends State<_SearchPill> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    return Tooltip(
+      message: 'Find and show anything: verses, songs, schedule, media, cues, actions',
+      waitDuration: const Duration(milliseconds: 500),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          onTap: () => CommandPalette.open(context),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: k.text.withValues(alpha: _hover ? 0.09 : 0.05),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: k.edge),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.search_rounded, size: 15, color: k.muted),
+              const SizedBox(width: 6),
+              Text('Search', style: TextStyle(color: k.muted, fontSize: 12)),
+              const SizedBox(width: 10),
+              Text('${OutputHistory.mod}K', style: TextStyle(color: k.muted.withValues(alpha: 0.8), fontSize: 11, fontWeight: FontWeight.w600)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Undo in the top bar: back to what the screens showed before the last change.
+class _UndoButton extends StatelessWidget {
+  const _UndoButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final h = OutputHistory.to;
+    return Obx(() {
+      final can = h.undoCount.value > 0;
+      final label = h.undoLabel.value;
+      final by = h.undoBy.value;
+      return Tooltip(
+        message: can ? 'Undo (${OutputHistory.mod}Z)${by.isEmpty ? '' : ' $by’s change'}: back to $label' : 'Nothing to undo',
+        child: IconButton(
+          visualDensity: VisualDensity.compact,
+          onPressed: can ? h.undo : null,
+          icon: Icon(Icons.undo_rounded, size: 18, color: can ? k.text : k.muted.withValues(alpha: 0.5)),
+        ),
+      );
     });
   }
 }

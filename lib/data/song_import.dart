@@ -1,4 +1,5 @@
 import 'easyworship_import.dart';
+import 'lyrics_tidy.dart';
 import 'models.dart';
 
 /// Reads song files from other programs into the library:
@@ -95,7 +96,17 @@ class SongImport {
       }
     }
 
-    final sections = Song.parseLyrics(body.join('\n'));
+    // No headings at all (lyrics copied from a website or a message): find the chorus, verses and bridge.
+    var lyrics = body.join('\n');
+    var order = '';
+    if (firstHeading < 0) {
+      final (tidy, sung) = LyricsTidy.tidy(lyrics);
+      if (tidy.trim().isNotEmpty) {
+        lyrics = tidy;
+        order = sung;
+      }
+    }
+    final sections = Song.parseLyrics(lyrics);
     String? ccli;
     var copy = '';
     for (final n in notes) {
@@ -103,7 +114,8 @@ class SongImport {
       if (copy.isEmpty && n.startsWith('©')) copy = n;
     }
     final copyright = [copy, if (ccli != null) 'CCLI Song #$ccli'].where((x) => x.isNotEmpty).join(' · ');
-    return Song(title: title.trim(), author: author, copyright: copyright, sections: sections);
+    final song = Song(title: title.trim(), author: author, copyright: copyright, sections: sections);
+    return order.isEmpty ? song : song.copyWith(arrangement: song.parseArrangement(order));
   }
 
   /// SongSelect .usr: Title=…, Author=A | B, Copyright=…, Fields=Verse 1/tChorus, Words=line/nline/t…

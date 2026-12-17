@@ -7,6 +7,7 @@ import 'package:get/get.dart';
 import '../../controllers/bible_style.dart';
 import '../../controllers/presenter.dart';
 import '../../data/song_import.dart';
+import '../../data/song_migration.dart';
 import '../../core/cockpit.dart';
 import '../../core/fonts.dart';
 import '../../data/models.dart';
@@ -14,6 +15,7 @@ import '../../services/easyworship_reader.dart';
 import '../../services/file_chooser.dart';
 import '../../services/media_store.dart';
 import '../../services/presentation_import.dart';
+import '../../services/slide_deck.dart';
 import '../../services/verse_listener.dart';
 import '../../services/song_follower.dart';
 import '../../services/connect_hub.dart';
@@ -23,6 +25,7 @@ import '../../widgets/motion.dart';
 import 'bible_panel.dart';
 import 'bible_popovers.dart';
 import 'video_trim_dialog.dart';
+import 'slide_editor.dart';
 import 'song_editor.dart';
 
 /// Left column: the song library and the Bible (media and slides come in phase 2).
@@ -58,7 +61,11 @@ class _LibraryPanelState extends State<LibraryPanel> {
       trailing: switch (_tab) {
         'Songs' => null,
         'Media' => CButton('Add', icon: Icons.add_photo_alternate_outlined, height: 30, tooltip: 'Add pictures and videos', onPressed: _addMedia),
-        'Slides' => CButton('Import', icon: Icons.upload_file_rounded, height: 30, tooltip: 'PowerPoint, Keynote or PDF', onPressed: _importPresentation),
+        'Slides' => Row(mainAxisSize: MainAxisSize.min, children: [
+            CButton('New', icon: Icons.add_rounded, height: 30, tooltip: 'Design slides here: words, boxes, pictures, timing', onPressed: () => SlideEditor.open(context)),
+            const SizedBox(width: 6),
+            CButton('Import', icon: Icons.upload_file_rounded, height: 30, tooltip: 'PowerPoint, Keynote or PDF', onPressed: _importPresentation),
+          ]),
         _ => null,
       },
       child: Expanded(
@@ -363,7 +370,10 @@ class _LibraryPanelState extends State<LibraryPanel> {
 
   Future<void> _importSongs() async {
     try {
-      final paths = await FileChooser.pickPaths(extensions: SongImport.extensions, prompt: 'Choose song files (SongSelect .txt / .usr, OpenLyrics .xml, ChordPro .pro)');
+      final paths = await FileChooser.pickPaths(
+        extensions: {...SongImport.extensions, ...SongMigration.extensions}.toList(),
+        prompt: 'Choose song files: ProPresenter (.pro, .pro6), FreeShow (.show), OpenSong, SongSelect (.txt, .usr), OpenLyrics (.xml), ChordPro',
+      );
       if (paths.isEmpty) return;
       final (added, skipped, failed) = await p.importSongs(paths);
       final parts = [
@@ -525,8 +535,8 @@ class _LibraryPanelState extends State<LibraryPanel> {
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Text(
-                      'Import PowerPoint (.pptx), Keynote or PDF files — announcements, sermon slides, notices. '
-                      'Each page becomes a slide that looks exactly like the original.',
+                      'Design slides with New, or import PowerPoint (.pptx), Keynote or PDF files — announcements, '
+                      'sermon slides, notices. Each page becomes a slide that looks exactly like the original.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: k.muted)),
                 ),
@@ -550,6 +560,13 @@ class _LibraryPanelState extends State<LibraryPanel> {
                         fit: BoxFit.cover, cacheWidth: 240, errorBuilder: (_, __, ___) => const ColoredBox(color: Colors.black)),
                     menu: [
                       _MenuAction('Add to schedule', Icons.playlist_add_rounded, () => p.addToSchedule(ScheduleItem.presentation(name: pr.title, pages: pr.pages))),
+                      if (DeckStore.isDesigned(pr)) ...[
+                        _MenuAction('Edit slides', Icons.design_services_outlined, () => SlideEditor.open(context, edit: pr)),
+                        _MenuAction('Duplicate', Icons.copy_rounded, () async {
+                          await DeckStore.duplicate(pr);
+                          await p.refreshMedia();
+                        }),
+                      ],
                       _MenuAction('Rename', Icons.edit_outlined, () => _renamePresentation(pr)),
                       _MenuAction('Delete', Icons.delete_outline_rounded, () async {
                         if (await _confirm('Delete “${pr.title}”?')) p.deletePresentation(pr);

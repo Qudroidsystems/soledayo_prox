@@ -560,6 +560,13 @@ class _BiblePanelState extends State<BiblePanel> {
               ),
               const SizedBox(width: 4),
               ToolIcon(icon: Icons.call_to_action_outlined, label: 'LT', tooltip: 'Lower third scripture', on: st.layout.value == 'lt', onTap: () => st.setLayout('lt')),
+              const SizedBox(width: 4),
+              ToolIcon(
+                icon: Icons.splitscreen_rounded,
+                tooltip: Presenter.to.splitLongVerses.value ? 'Long verses go over two or more slides (click: one slide each)' : 'Each verse on one slide (click: split long verses)',
+                on: Presenter.to.splitLongVerses.value,
+                onTap: Presenter.to.toggleSplitLongVerses,
+              ),
             ])),
         const SizedBox(width: 6),
         ToolIcon(icon: Icons.arrow_upward_rounded, tooltip: 'Send to the screens (⌘/Ctrl+Enter)', on: true, live: true, onTap: () => _submit(live: true)),

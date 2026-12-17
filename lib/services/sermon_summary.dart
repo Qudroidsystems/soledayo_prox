@@ -73,6 +73,39 @@ class SermonRecap {
         if (songs.isNotEmpty) 'Songs: ${songs.join(', ')}',
       ].join('\n').trim();
 
+  /// The recap in Markdown (for a website, a blog or notes apps).
+  String get markdown => [
+        '# ${title.isEmpty ? service : title}',
+        '',
+        '*$service · $day*',
+        '',
+        if (summary.isNotEmpty) ...[summary, ''],
+        if (points.isNotEmpty) ...['## Key points', '', for (final p in points) '- $p', ''],
+        if (scriptures.isNotEmpty) ...[
+          '## Scriptures',
+          '',
+          for (final (r, t) in scriptures) ...['**$r**', '', if (t.isNotEmpty) ...[for (final l in t.split('\n')) '> $l', ''], ''],
+        ],
+        if (aiScriptures.isNotEmpty) ...['Also mentioned: ${aiScriptures.join(', ')}', ''],
+        if (songs.isNotEmpty) '**Songs:** ${songs.join(', ')}',
+      ].join('\n').trim();
+
+  /// The recap as a document Word opens (and Google Docs, Pages and LibreOffice): saved as .doc.
+  String get wordHtml {
+    String esc(String s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('\n', '<br>');
+    return '''<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8">
+<title>${esc(title.isEmpty ? service : title)}</title>
+<style>body{font-family:Calibri,Arial,sans-serif;font-size:12pt;line-height:1.4}h1{font-size:20pt;margin-bottom:2pt}h2{font-size:14pt;margin-top:16pt}.sub{color:#666}blockquote{margin:4pt 0 10pt 18pt;color:#333}</style></head><body>
+<h1>${esc(title.isEmpty ? service : title)}</h1>
+<p class="sub">${esc(service)} · ${esc(day)}</p>
+${summary.isEmpty ? '' : '<p>${esc(summary)}</p>'}
+${points.isEmpty ? '' : '<h2>Key points</h2><ul>${points.map((p) => '<li>${esc(p)}</li>').join()}</ul>'}
+${scriptures.isEmpty ? '' : '<h2>Scriptures</h2>${scriptures.map((s) => '<p><b>${esc(s.$1)}</b></p>${s.$2.isEmpty ? '' : '<blockquote>${esc(s.$2)}</blockquote>'}').join()}'}
+${aiScriptures.isEmpty ? '' : '<p>Also mentioned: ${esc(aiScriptures.join(', '))}</p>'}
+${songs.isEmpty ? '' : '<p><b>Songs:</b> ${esc(songs.join(', '))}</p>'}
+</body></html>''';
+  }
+
   /// A short version for WhatsApp, Instagram or Facebook.
   String get post => [
         '🙏 ${title.isEmpty ? service : title}',

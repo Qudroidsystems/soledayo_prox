@@ -235,7 +235,16 @@ class OperatorLink extends GetxService {
         for (final s in slides)
           if (s.media.isNotEmpty) s.media,
         if (theme != null && theme.bgMedia.isNotEmpty) theme.bgMedia,
+        // A deck designed in SoleXpro: its design (timing) and title go too, after the pictures.
+        for (final s in slides)
+          if (s.media.startsWith('pres_') && s.media.contains('/')) ...[
+            '${s.media.substring(0, s.media.indexOf('/'))}/meta.json',
+            '${s.media.substring(0, s.media.indexOf('/'))}/design.json',
+          ],
       };
+
+  /// The PIN this laptop joined with (for the main laptop's /api/op/… calls).
+  String get pin => _pin;
 
   /// Copies files the main laptop does not have yet.
   Future<void> sendMedia(Iterable<String> files) async {

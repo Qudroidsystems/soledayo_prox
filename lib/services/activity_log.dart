@@ -40,6 +40,13 @@ class ActivityLog extends GetxService {
   static String Function() currentName = () => '';
   static String Function() currentRole = () => '';
 
+  /// Who is using this laptop now (team login or church account), or ''.
+  static String whoNow() {
+    var w = currentName();
+    if (w.isEmpty && Get.isRegistered<Account>() && Account.to.signedIn.value) w = Account.to.name.value;
+    return w;
+  }
+
   final RxList<ActivityEntry> entries = <ActivityEntry>[].obs;
   final List<ActivityEntry> _unsent = [];
   Timer? _save;

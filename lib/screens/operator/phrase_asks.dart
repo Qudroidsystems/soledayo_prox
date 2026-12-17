@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import '../../controllers/presenter.dart';
 import '../../core/cockpit.dart';
 import '../../data/verse_detector.dart';
+import '../../services/ai_assist.dart';
 import '../../services/verse_listener.dart';
 import '../../widgets/cockpit_widgets.dart';
 import '../../widgets/glass.dart';
@@ -86,7 +87,10 @@ class _AskCard extends StatelessWidget {
                     visualDensity: VisualDensity.compact,
                     iconSize: 16,
                     icon: Icon(CupertinoIcons.xmark, color: k.muted),
-                    onPressed: () => l.dismissAsk(v),
+                    onPressed: () {
+                      AiAssist.to.learnReject(v.ref.label);
+                      l.dismissAsk(v);
+                    },
                   ),
                 ]),
                 const SizedBox(height: 4),
@@ -103,6 +107,7 @@ class _AskCard extends StatelessWidget {
                   Expanded(
                     child: CButton('Preview', icon: CupertinoIcons.eye, height: 32, color: k.brand, tooltip: 'Show it in the slides (not live)', onPressed: () {
                       Presenter.to.showPassage(v.ref);
+                      AiAssist.to.learnAccept(v.ref.label);
                       l.dismissAsk(v);
                     }),
                   ),
@@ -110,6 +115,7 @@ class _AskCard extends StatelessWidget {
                   Expanded(
                     child: CButton('Show live', icon: CupertinoIcons.play_fill, height: 32, color: k.accent, filled: true, tooltip: 'Put it on the screens now', onPressed: () {
                       Presenter.to.showPassage(v.ref, live: true);
+                      AiAssist.to.learnAccept(v.ref.label);
                       l.dismissAsk(v);
                     }),
                   ),

@@ -9,6 +9,7 @@ import '../../controllers/dock.dart';
 import '../../controllers/presenter.dart';
 import '../../core/cockpit.dart';
 import '../../data/models.dart';
+import '../../services/sermon_points.dart';
 import '../../services/output_service.dart';
 import '../../services/file_chooser.dart';
 import '../../services/transcript_export.dart';
@@ -84,6 +85,32 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
 
   String get _text => [for (final t in l.lines) '[${_clock(t.at)}] ${t.text}'].join('\n');
 
+  /// A line of the transcript: up as a quote, into the sermon points, or copied.
+  Future<void> _lineMenu(String text, Offset at) async {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
+      items: const [
+        PopupMenuItem(value: 'live', child: Text('Show as a quote, live')),
+        PopupMenuItem(value: 'show', child: Text('Show as a quote in the slides')),
+        PopupMenuItem(value: 'point', child: Text('Add to the sermon points')),
+        PopupMenuItem(value: 'copy', child: Text('Copy')),
+      ],
+    );
+    switch (choice) {
+      case 'live':
+        SermonPoints.to.quote(text);
+      case 'show':
+        SermonPoints.to.quote(text, live: false);
+      case 'point':
+        SermonPoints.to.add(text);
+        DockController.to.reveal('points');
+      case 'copy':
+        Clipboard.setData(ClipboardData(text: text));
+    }
+  }
+
   Future<void> _copy() async {
     await Clipboard.setData(ClipboardData(text: _text));
     Presenter.to.say('Transcript copied');
@@ -147,12 +174,21 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
                 ? Center(child: Text(on ? 'Listening…' : 'Transcript appears here', style: TextStyle(color: k.muted, fontSize: 12)))
                 : ListView(controller: _scroll, children: [
                     for (final t in lines)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Text.rich(TextSpan(children: [
-                          TextSpan(text: '${_clock(t.at)}  ', style: TextStyle(color: k.muted, fontSize: 10, fontFeatures: const [FontFeature.tabularFigures()])),
-                          TextSpan(text: t.text, style: TextStyle(color: k.text, fontSize: 13, height: 1.35)),
-                        ])),
+                      // Click a line: show it as a quote, add it to the sermon points, or copy it.
+                      MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTapUp: (d) => _lineMenu(t.text, d.globalPosition),
+                          onSecondaryTapUp: (d) => _lineMenu(t.text, d.globalPosition),
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Text.rich(TextSpan(children: [
+                              TextSpan(text: '${_clock(t.at)}  ', style: TextStyle(color: k.muted, fontSize: 10, fontFeatures: const [FontFeature.tabularFigures()])),
+                              TextSpan(text: t.text, style: TextStyle(color: k.text, fontSize: 13, height: 1.35)),
+                            ])),
+                          ),
+                        ),
                       ),
                     if (partial.isNotEmpty)
                       Text(partial, style: TextStyle(color: k.muted, fontSize: 13, fontStyle: FontStyle.italic, height: 1.35)),

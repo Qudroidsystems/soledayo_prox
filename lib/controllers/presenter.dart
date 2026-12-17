@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:get_storage/get_storage.dart';
 
 import 'bible_style.dart';
 import '../core/config.dart';
@@ -16,6 +17,7 @@ import '../data/models.dart';
 import '../data/slide_theme.dart';
 import '../data/stage_layout.dart';
 import '../data/song_import.dart';
+import '../data/song_migration.dart';
 import '../services/activity_log.dart';
 import '../services/read_along.dart';
 import '../services/emphasis.dart';
@@ -26,7 +28,9 @@ import '../services/library_db.dart';
 import '../services/media_store.dart';
 import '../services/operator_link.dart';
 import '../services/output_service.dart';
+import '../services/collab_sync.dart';
 import '../services/presentation_import.dart';
+import '../services/screen_props.dart';
 import '../services/timer_link.dart';
 import '../services/video_tools.dart';
 import '../widgets/motion_background.dart';
@@ -255,6 +259,13 @@ class Presenter extends GetxService {
   }
 
   /// Checks the signed-in person's role (always yes without a church server). Says why when not.
+  /// [permission] for whoever is using this laptop; says so when not allowed.
+  bool may(String permission, String what) => _may(permission, what);
+
+  /// Who sent the last command from another laptop or a phone, and when (for undo's "who").
+  String actor = '';
+  DateTime actorAt = DateTime.fromMillisecondsSinceEpoch(0);
+
   bool _may(String permission, String what) {
     if (!Get.isRegistered<Account>() || Account.to.can(permission)) return true;
     _say('Your role does not allow $what.');
@@ -351,13 +362,20 @@ class Presenter extends GetxService {
     for (final path in paths) {
       try {
         final bytes = await File(path).readAsBytes();
-        String text;
-        try {
-          text = utf8.decode(bytes);
-        } catch (_) {
-          text = latin1.decode(bytes); // older Windows files
+        final name = path.split(Platform.pathSeparator).last;
+        Song? song;
+        if (SongMigration.handles(name, bytes)) {
+          // ProPresenter 6 / 7, FreeShow, OpenSong.
+          song = SongMigration.parse(name, bytes);
+        } else {
+          String text;
+          try {
+            text = utf8.decode(bytes);
+          } catch (_) {
+            text = latin1.decode(bytes); // older Windows files
+          }
+          song = SongImport.parse(name, text);
         }
-        final song = SongImport.parse(path.split(Platform.pathSeparator).last, text);
         if (song == null || song.title.trim().isEmpty) {
           failed++;
           continue;
@@ -666,6 +684,63 @@ class Presenter extends GetxService {
     _changed();
   }
 
+  /// Long verses go over two to four slides, so the words stay big (one version on the screens).
+  final RxBool splitLongVerses = (GetStorage().read<bool>('split_long_verses') ?? true).obs;
+
+  void toggleSplitLongVerses() {
+    splitLongVerses.value = !splitLongVerses.value;
+    GetStorage().write('split_long_verses', splitLongVerses.value);
+    _say(splitLongVerses.value ? 'Long verses go over two or more slides' : 'Each verse on one slide, however long');
+    _changed();
+  }
+
+  /// Each slide whose words are long becomes two to four, split at a comma, colon or full stop.
+  static List<SlideData> _splitLong(List<SlideData> slides) {
+    final out = <SlideData>[];
+    for (final s in slides) {
+      final parts = splitLongText(s.text);
+      if (parts.length < 2) {
+        out.add(s);
+        continue;
+      }
+      for (var i = 0; i < parts.length; i++) {
+        out.add(SlideData(group: s.group, text: parts[i], footer: '${s.footer} (${i + 1}/${parts.length})', media: s.media, mediaType: s.mediaType));
+      }
+    }
+    return out;
+  }
+
+  /// [text] in two to four parts of about the same length when it is longer than [max] letters,
+  /// broken after punctuation where it can, otherwise between words.
+  static List<String> splitLongText(String text, {int max = 240}) {
+    final t = text.trim();
+    if (t.length <= max) return [t];
+    final n = (t.length / max).ceil().clamp(2, 4);
+    final out = <String>[];
+    var rest = t;
+    for (var k = n; k > 1; k--) {
+      final target = rest.length / k;
+      int? best;
+      var bestScore = double.infinity;
+      for (final m in RegExp(r'[;:,.!?]\s').allMatches(rest)) {
+        final pos = m.start + 1;
+        final d = (pos - target).abs();
+        if (d < bestScore && pos > target * 0.5 && pos < rest.length - 20) {
+          best = pos;
+          bestScore = d;
+        }
+      }
+      if (best == null || bestScore > target * 0.4) {
+        final sp = rest.lastIndexOf(' ', target.round());
+        best = sp > 0 ? sp : target.round();
+      }
+      out.add(rest.substring(0, best).trim());
+      rest = rest.substring(best).trim();
+    }
+    out.add(rest);
+    return out.where((x) => x.isNotEmpty).toList();
+  }
+
   /// The slides for a Bible passage, with the chosen number of verses per slide.
   /// With parallel versions chosen, their text shares each slide (stacked or in columns).
   List<SlideData> scriptureSlides(BibleRef ref) {
@@ -677,7 +752,7 @@ class Presenter extends GetxService {
       for (final o in parallelBibles)
         if (o.hasBook(ref.book)) (o.translation, o.slides(ref, perSlide: n)),
     ];
-    if (others.isEmpty) return main;
+    if (others.isEmpty) return splitLongVerses.value ? _splitLong(main) : main;
     final columns = parallelLayout.value == 'columns';
     return [
       for (var i = 0; i < main.length; i++)
@@ -946,6 +1021,10 @@ class Presenter extends GetxService {
 
   void addToSchedule(ScheduleItem item) {
     if (!_may('schedule.edit', 'changing the schedule')) return;
+    if (CollabSync.to.following) {
+      CollabSync.to.addItem(item);
+      return;
+    }
     final copy = item.copyWith(id: ScheduleItem.newId());
     schedule.add(copy);
     if (showingIndex.value == -1 && showing.value?.id == item.id) {
@@ -957,6 +1036,10 @@ class Presenter extends GetxService {
 
   void removeFromSchedule(int i) {
     if (!_may('schedule.edit', 'changing the schedule')) return;
+    if (CollabSync.to.following) {
+      CollabSync.to.removeItem(i);
+      return;
+    }
     if (i < 0 || i >= schedule.length) return;
     final removed = schedule.removeAt(i);
     if (showing.value?.id == removed.id) {
@@ -975,6 +1058,10 @@ class Presenter extends GetxService {
   /// Drag and drop (ReorderableListView numbering: [newIndex] counts the moved item).
   void moveScheduleItem(int oldIndex, int newIndex) {
     if (!_may('schedule.edit', 'changing the schedule')) return;
+    if (CollabSync.to.following) {
+      CollabSync.to.moveItem(oldIndex, newIndex);
+      return;
+    }
     if (newIndex > oldIndex) newIndex--;
     if (oldIndex == newIndex) return;
     final item = schedule.removeAt(oldIndex);
@@ -986,6 +1073,10 @@ class Presenter extends GetxService {
 
   void newSchedule() {
     if (!_may('schedule.edit', 'changing the schedule')) return;
+    if (CollabSync.to.following) {
+      CollabSync.to.replace('New service', const []);
+      return;
+    }
     schedule.clear();
     showing.value = null;
     showingIndex.value = -1;
@@ -997,6 +1088,10 @@ class Presenter extends GetxService {
   void renameService(String name) {
     if (!_may('schedule.edit', 'changing the schedule')) return;
     if (name.trim().isEmpty) return;
+    if (CollabSync.to.following) {
+      CollabSync.to.rename(name.trim());
+      return;
+    }
     serviceName.value = name.trim();
     _changed(save: true);
   }
@@ -1011,6 +1106,10 @@ class Presenter extends GetxService {
 
   void openSchedule(SavedSchedule s) {
     if (!_may('schedule.edit', 'opening schedules')) return;
+    if (CollabSync.to.following) {
+      CollabSync.to.replace(s.name, s.items);
+      return;
+    }
     serviceName.value = s.name;
     schedule.assignAll(s.items);
     showing.value = null;
@@ -1727,7 +1826,8 @@ class Presenter extends GetxService {
       timerRemainingMs: tLeft,
       timerWarnMs: tWarn,
       timerDangerMs: tDanger,
-      timerOnMain: timer.isNotEmpty && timerOnMain.value,
+      // The timer gives way to the words when Tools › Screens & overlays says so.
+      timerOnMain: timer.isNotEmpty && timerOnMain.value && !(Get.isRegistered<ScreenProps>() && ScreenProps.to.timerHidesForWords),
       transition: transition.value,
       transitionMs: transitionMs.value,
       itemTitle: item?.title ?? '',
@@ -1854,11 +1954,14 @@ class Presenter extends GetxService {
   void _onRemote(Map<String, dynamic> m, HubClient from) {
     int idx() => (m['index'] as num?)?.toInt() ?? -1;
     final op = from.role == 'operator';
+    actor = from.name.isEmpty ? (op ? 'An operator' : 'A phone') : from.name;
+    actorAt = DateTime.now();
     final cmd = '${m['cmd']}';
     if (op && !operatorMay(from.lane, cmd)) {
       _hub?.sendTo(from.id, {'type': 'notice', 'text': 'Your part is ${OperatorLanes.label(from.lane)}: ask the main operator'});
       return;
     }
+    if (op && CollabSync.to.onCommand(m, from)) return;
     switch (cmd) {
       case 'op.live' when op:
         _operatorLive(m, from);
@@ -1940,7 +2043,7 @@ class Presenter extends GetxService {
   /// What an operator in [lane] may do besides putting items live (checked again by kind for op.live).
   static bool operatorMay(String lane, String cmd) {
     if (lane != 'support') return true;
-    return const {'message', 'nametag', 'screenmsg', 'op.chat'}.contains(cmd);
+    return const {'message', 'nametag', 'screenmsg', 'op.chat', 'op.presence'}.contains(cmd);
   }
 
   /// Joined operators on this laptop's hub.
@@ -2028,9 +2131,13 @@ class Presenter extends GetxService {
   }
 
   /// Sent to joined operators with every update: the live item's slides, so their Live panel matches.
+  /// A notice for one joined operator ("Some steps were skipped").
+  void notifyOperator(HubClient c, String text) => _hub?.sendTo(c.id, {'type': 'notice', 'text': text});
+
   Map<String, dynamic> operatorExtra() {
     final item = liveItem.value;
     return {
+      ...CollabSync.to.operatorExtra(),
       'item': item == null ? null : OperatorLink.payload(item, liveSlides),
       'slide': liveSlide.value,
       'by': liveBy.value,
@@ -2042,6 +2149,7 @@ class Presenter extends GetxService {
     try {
       final live = LiveState.fromJson(Map<String, dynamic>.from(m['live'] as Map));
       final op = m['op'] is Map ? Map<String, dynamic>.from(m['op'] as Map) : const <String, dynamic>{};
+      CollabSync.to.onMainState(op);
       final itemJson = op['item'];
       if (itemJson is Map) {
         final item = ScheduleItem.fromJson(Map<String, dynamic>.from(itemJson));
@@ -2085,6 +2193,7 @@ class Presenter extends GetxService {
     final before = clients.where((c) => c.role == 'remote' || c.role == 'operator').map((c) => c.id).toSet();
     pendingLive.removeWhere((r) => !list.any((c) => c.id == r.clientId));
     clients.assignAll(list);
+    CollabSync.to.clientsChanged(list);
     for (final c in list) {
       if (c.role == 'output' && c.local) OutputService.to.markConnected(OutputKind.main);
       if (c.role == 'stage' && c.local) OutputService.to.markConnected(OutputKind.stage);
@@ -2142,6 +2251,9 @@ class Presenter extends GetxService {
 
   /// Sends the current state to every window and phone (the LED wall calls this when it changes).
   void publish() => _changed();
+
+  /// The schedule was changed from outside (an edited deck's new pictures): send it and keep it.
+  void scheduleChanged() => _changed(save: true);
 
   @override
   void onClose() {

@@ -22,6 +22,13 @@ import 'services/live_captions.dart';
 import 'services/live_stream.dart';
 import 'services/band_view.dart';
 import 'services/hardware_control.dart';
+import 'services/ai_assist.dart';
+import 'services/collab_sync.dart';
+import 'services/cue_macros.dart';
+import 'services/output_history.dart';
+import 'services/screen_props.dart';
+import 'services/sermon_points.dart';
+import 'services/slide_deck.dart';
 import 'services/sermon_summary.dart';
 import 'services/song_reports.dart';
 import 'services/follow_along.dart';
@@ -83,9 +90,14 @@ Future<void> main(List<String> args) async {
     listener.bible = () => Presenter.to.kjv.value ?? Presenter.to.bible.value;
     // Lyrics follow the singing; scripture follows the sermon (auto-live).
     final follower = Get.put(SongFollower(), permanent: true);
+    AiAssist.to.watch(); // auto-live delay, learning, voice commands, songs not in the schedule
     listener.onWords = follower.heard;
     // The words on the screens light up as they are read or sung.
-    listener.onPhrase = ReadAlong.to.heard;
+    listener.onPhrase = (words, isFinal) {
+      ReadAlong.to.heard(words, isFinal);
+      AiAssist.to.voice(words, isFinal); // "next slide", "switch to NIV", "show song Way Maker"
+      SermonPoints.to.heard(words, isFinal); // "number one…", "write this down…"
+    };
     Presenter.to.followReading();
     listener.onScreen = () => Presenter.to.liveVerse;
     // "Underline the word grace", "make love one another bold", "clear the underlines".
@@ -98,15 +110,30 @@ Future<void> main(List<String> args) async {
     listener.onSuggestion = (v) {
       final p = Presenter.to;
       final singing = follower.on.value && p.liveItem.value?.kind == ScheduleKind.song;
+      // Several laptops can listen; only the one driving the screens puts verses up by itself.
+      // A joined laptop shows them in its slides, or asks (its operator decides).
+      final joined = p.joinedToMain;
       if (v.isReference && v.relative) {
         // "Next verse", "go back a verse": a command, so it always does something visible.
         if (singing) return;
+        if (joined) {
+          p.showPassage(v.ref);
+          return;
+        }
         listener.autoLive.value ? p.showVerse(v.ref, live: true) : p.showPassage(v.ref);
         return;
       }
       if (v.isReference) {
-        if (listener.autoLive.value && v.ref.from != null && !singing) {
-          p.showVerse(v.ref, live: true);
+        final ai = AiAssist.to;
+        if (joined) {
+          if (v.ref.from != null && !singing) listener.ask(v);
+        } else if (listener.autoLive.value && v.ref.from != null && !singing) {
+          // Turned down often (a misheard "John said…"): ask instead of going live.
+          if (ai.referenceTrusted(v.ref.label)) {
+            ai.gate(label: v.ref.label, text: v.text, go: () => p.showVerse(v.ref, live: true));
+          } else {
+            listener.ask(v);
+          }
         } else if (listener.autoPreview.value) {
           p.showPassage(v.ref);
         }
@@ -116,8 +143,11 @@ Future<void> main(List<String> args) async {
       if (singing) return;
       switch (listener.phraseMode.value) {
         case 'auto':
-          if (listener.autoLive.value && v.confidence >= 0.85) {
-            p.showPassage(v.ref, live: true);
+          // How sure it must be is learned from what the operator took and turned down.
+          if (joined) {
+            listener.ask(v);
+          } else if (listener.autoLive.value && v.confidence >= AiAssist.to.phraseThreshold(v.ref.label)) {
+            AiAssist.to.gate(label: v.ref.label, text: v.text, go: () => p.showPassage(v.ref, live: true));
           } else if (listener.autoLive.value) {
             listener.ask(v); // not sure enough to go live by itself
           } else {
@@ -138,13 +168,19 @@ Future<void> main(List<String> args) async {
     listener.onSpokenWord = (w) {
       final p = Presenter.to;
       final singing = p.liveItem.value?.kind == ScheduleKind.song;
-      if (listener.autoLive.value && !singing) p.showWordStudy(w.entry, live: true);
+      if (listener.autoLive.value && !singing && !p.joinedToMain) p.showWordStudy(w.entry, live: true);
     };
     ServiceLog.to.watch(); // what went live this service (follow-along, sermon summary, song reports)
     FollowAlong.to.watch(); // phones following along at /follow
     SongReports.to.watch(); // CCLI song usage
     SermonSummary.to.watch(); // after-service summary
     HardwareControl.to.watch(); // clickers, Stream Deck, MIDI pads
+    CueMacros.to.load(); // one-click cues (Cues panel, keys, Stream Deck)
+    OutputHistory.to.watch(); // undo / redo / panic for the screens
+    SlideAutoAdvance.to.watch(); // designed slides that move on by themselves
+    ScreenProps.to.watch(); // logo in the corner, social line, test patterns
+    SermonPoints.to.watch(); // the sermon's points, suggested live
+    CollabSync.to.watch(); // several laptops: shared schedule, who previews what, cues and decks on the main laptop
     BandView.to.watch(); // musicians' view at /band
     LiveStream.to.watch(); // livestream lower-third settings
     LiveCaptions.to.watch(); // live captions and translation (screens, /captions, phones)

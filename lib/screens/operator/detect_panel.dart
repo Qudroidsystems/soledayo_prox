@@ -9,6 +9,7 @@ import '../../data/models.dart';
 import '../../data/scripture_matcher.dart';
 import '../../data/strongs.dart';
 import '../../services/song_follower.dart';
+import '../../services/ai_assist.dart';
 import '../../services/verse_listener.dart';
 import '../../services/read_along.dart';
 import '../../widgets/animated_menu.dart';
@@ -65,6 +66,129 @@ class _DetectPanelState extends State<DetectPanel> {
           }),
         ),
       ]),
+    );
+  }
+
+  /// A chip that opens a menu of choices: (id, name, what happens).
+  Widget _choiceChip({
+    required String label,
+    required IconData icon,
+    required bool selected,
+    required String tooltip,
+    required String heading,
+    required List<(String, String, String)> options,
+    required String current,
+    required void Function(String id) onPick,
+    List<Widget> Function(void Function() close)? extra,
+  }) {
+    return Builder(
+      builder: (anchor) => StudioChip(
+        label: label,
+        icon: icon,
+        selected: selected,
+        tooltip: tooltip,
+        onTap: () => showAnimatedMenu<String>(
+          anchor: anchor,
+          width: 320,
+          builder: (context, close) {
+            var i = 0;
+            return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              MenuHeading(heading),
+              for (final (id, name, about) in options)
+                MenuItemRow(
+                  index: i++,
+                  title: name,
+                  subtitle: about,
+                  checked: current == id,
+                  onTap: () {
+                    onPick(id);
+                    close(id);
+                  },
+                ),
+              ...?extra?.call(() => close(null)),
+              const SizedBox(height: 4),
+            ]);
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Auto-live delay: a sure verse waits on a countdown card (Cancel / Now) before it goes live.
+  Widget _delayChip() {
+    final a = AiAssist.to;
+    final d = a.liveDelay.value;
+    return _choiceChip(
+      label: 'Delay · ${delayLabel(d)}',
+      icon: Icons.timer_outlined,
+      selected: d > 0,
+      tooltip: 'A verse that goes live by itself waits this long on a card first, so you can cancel it (Esc)',
+      heading: 'Before a verse goes live by itself',
+      options: const [
+        ('0', 'At once', 'No waiting'),
+        ('1', '1 second', 'A quick look'),
+        ('2', '2 seconds', 'Time to press Esc'),
+        ('3', '3 seconds', 'Time to read it'),
+        ('5', '5 seconds', 'Careful'),
+      ],
+      current: '$d',
+      onPick: (id) => a.setLiveDelay(int.parse(id)),
+      extra: (close) => [
+        MenuItemRow(
+          index: 6,
+          title: 'Forget what it learned',
+          subtitle: a.learnedCount == 0 ? 'Nothing learned yet' : 'From ${a.learnedCount} verses you took or turned down',
+          icon: Icons.restart_alt_rounded,
+          onTap: a.learnedCount == 0
+              ? null
+              : () {
+                  a.forget();
+                  close();
+                },
+        ),
+      ],
+    );
+  }
+
+  /// Voice commands from the sermon microphone.
+  Widget _voiceChip() {
+    final a = AiAssist.to;
+    const options = [
+      ('off', 'Off', 'Only verses and words are listened for'),
+      ('short', 'Short phrases', '"Next slide", "go back", "clear the screen", "switch to NIV", "show song Way Maker", said on their own'),
+      ('wake', 'After "Hey Xpro"', '"Hey Xpro, next slide": safest in a lively sermon'),
+    ];
+    final cur = options.firstWhere((o) => o.$1 == a.voiceMode.value, orElse: () => options.first);
+    return _choiceChip(
+      label: 'Voice · ${cur.$2}',
+      icon: Icons.record_voice_over_outlined,
+      selected: a.voiceMode.value != 'off',
+      tooltip: 'Run the screens by voice: next, back, clear, black, logo, switch Bible version, show a song, go live',
+      heading: 'Voice commands',
+      options: options,
+      current: a.voiceMode.value,
+      onPick: a.setVoiceMode,
+    );
+  }
+
+  /// Songs mode: a library song being sung that is not live.
+  Widget _songLoadChip() {
+    final a = AiAssist.to;
+    const options = [
+      ('ask', 'Ask', 'A card offers to load it live'),
+      ('auto', 'Load by itself', 'It goes live at the part being sung'),
+      ('off', 'Off', 'Only listed in the matches'),
+    ];
+    final cur = options.firstWhere((o) => o.$1 == a.songLoad.value, orElse: () => options.first);
+    return _choiceChip(
+      label: 'New songs · ${cur.$2}',
+      icon: Icons.library_music_outlined,
+      selected: a.songLoad.value != 'off',
+      tooltip: 'When a song from the library is sung but is not the live one (out of order, or not in the schedule)',
+      heading: 'Songs not live',
+      options: options,
+      current: a.songLoad.value,
+      onPick: a.setSongLoad,
     );
   }
 
@@ -145,7 +269,8 @@ class _DetectPanelState extends State<DetectPanel> {
                 ),
               ),
             ),
-          ] else
+            _delayChip(),
+          ] else ...[
             StudioChip(
               label: SongFollower.to.following.value.isEmpty ? 'Follow singing' : 'Following · ${SongFollower.to.following.value}',
               icon: Icons.queue_music_rounded,
@@ -153,6 +278,9 @@ class _DetectPanelState extends State<DetectPanel> {
               tooltip: 'The live song moves to the slide being sung',
               onTap: () => SongFollower.to.on.toggle(),
             ),
+            _songLoadChip(),
+          ],
+          _voiceChip(),
           // The words on the screens light up as they are read or sung.
           StudioChip(
             label: 'Highlight words',

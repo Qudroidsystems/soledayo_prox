@@ -80,8 +80,13 @@ class Team extends GetxService {
     TeamPermission('media.manage', 'Add and delete pictures, videos and presentations', 'Presenting'),
     TeamPermission('themes.edit', 'Create and change slide themes', 'Presenting'),
     TeamPermission('stage.message', 'Send messages to the stage display', 'Presenting'),
+    TeamPermission('cues.run', 'Run cues', 'Presenting'),
+    TeamPermission('cues.edit', 'Make and change cues', 'Presenting'),
+    TeamPermission('slides.design', 'Design slides in the slide editor', 'Presenting'),
+    TeamPermission('voice.control', 'Turn on voice commands', 'Presenting'),
     TeamPermission('outputs.manage', 'Open, close and set up output screens and NDI', 'Screens'),
     TeamPermission('led.control', 'Control the LED wall', 'Screens'),
+    TeamPermission('screens.setup', 'Logo in the corner, social line and test patterns', 'Screens'),
     TeamPermission('rooms.control', 'Run overflow rooms and campuses', 'Screens'),
     TeamPermission('timer.control', 'Control the SOLEDAYO X timer', 'Screens'),
     TeamPermission('bible.versions', 'Add and remove Bible versions and packs', 'Church'),
@@ -98,8 +103,9 @@ class Team extends GetxService {
         TeamRole(id: 'media', name: 'Media team', color: 0xFF6C7BFF, permissions: {
           'live.control', 'schedule.edit', 'bible.show', 'songs.edit', 'media.manage', 'themes.edit', 'stage.message',
           'outputs.manage', 'led.control', 'rooms.control', 'timer.control', 'announcements.manage', 'giving.show',
+          'cues.run', 'cues.edit', 'slides.design', 'voice.control', 'screens.setup',
         }),
-        TeamRole(id: 'music', name: 'Music team', color: 0xFF34C38F, permissions: {'live.control', 'songs.edit', 'stage.message'}),
+        TeamRole(id: 'music', name: 'Music team', color: 0xFF34C38F, permissions: {'live.control', 'songs.edit', 'stage.message', 'cues.run'}),
         TeamRole(id: 'pastor', name: 'Pastor', color: 0xFFB98CFF, permissions: {
           'live.control', 'bible.show', 'stage.message', 'sermons.manage', 'announcements.manage', 'activity.view',
         }),
@@ -181,8 +187,21 @@ class Team extends GetxService {
   bool can(String perm) {
     if (!enabled.value) return true;
     final r = roleOf(current.value);
-    return r != null && r.allows(perm);
+    if (r == null) return false;
+    if (r.allows(perm)) return true;
+    // Roles made before a permission existed: allowed with the permission it grew from.
+    final older = newerPermissions[perm];
+    return older != null && r.allows(older);
   }
+
+  /// Permissions added later, and the older permission that allows them in roles made before.
+  static const newerPermissions = {
+    'cues.run': 'live.control',
+    'cues.edit': 'live.control',
+    'slides.design': 'media.manage',
+    'voice.control': 'live.control',
+    'screens.setup': 'outputs.manage',
+  };
 
   bool get isAdmin => !enabled.value || (roleOf(current.value)?.allows('team.manage') ?? false);
 

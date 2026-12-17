@@ -5,10 +5,12 @@ import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 
 import '../controllers/presenter.dart';
+import 'cue_macros.dart';
 import 'feature_pages.dart';
 import 'follow_along.dart';
 import 'hub_server.dart';
 import 'live_captions.dart';
+import 'output_history.dart';
 
 /// Something a button, key or pad can do.
 class ControlAction {
@@ -59,6 +61,12 @@ class HardwareControl extends GetxService {
       ControlAction('fade', 'Fade out the video', () => cmd('fade')),
       ControlAction('captions', 'Captions on the screen on / off', () => LiveCaptions.to.setOnMain(!LiveCaptions.to.onMain.value)),
       ControlAction('qr', 'Follow-along QR code on / off', () => FollowAlong.to.setQrOnMain(!FollowAlong.to.qrOnMain.value)),
+      ControlAction('undo', 'Undo the last change on the screens', () => OutputHistory.to.undo()),
+      ControlAction('redo', 'Redo', () => OutputHistory.to.redo()),
+      ControlAction('panic', 'Panic: everything to the logo', () => OutputHistory.to.panic()),
+      // Every cue, so a key, a Stream Deck button or a MIDI pad can run it (/api/cmd/cue:<id>).
+      if (Get.isRegistered<CueMacros>())
+        for (final c in CueMacros.to.cues) ControlAction('cue:${c.id}', 'Cue · ${c.name}', () => CueMacros.to.run(c)),
     ];
   }
 

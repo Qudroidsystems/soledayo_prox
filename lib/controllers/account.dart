@@ -103,6 +103,11 @@ class Account extends GetxService {
     'backup.manage': 'settings.manage',
     'team.manage': 'users.manage',
     'activity.view': 'audit.view',
+    'cues.run': 'live.control',
+    'cues.edit': 'live.control',
+    'slides.design': 'media.manage',
+    'voice.control': 'live.control',
+    'screens.setup': 'outputs.manage',
   };
 
   bool _granted(String perm) {

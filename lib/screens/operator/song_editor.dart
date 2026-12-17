@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import '../../controllers/presenter.dart';
 import '../../core/cockpit.dart';
 import '../../core/fonts.dart';
+import '../../data/lyrics_tidy.dart';
 import '../../data/models.dart';
 import '../../widgets/cockpit_widgets.dart';
 import '../../widgets/motion.dart';
@@ -45,6 +46,19 @@ class _SongEditorState extends State<SongEditor> {
         .join('\n\n'),
   );
   String _lyricsTab = 'primary';
+
+  /// The lyrics and order before "Tidy pasted lyrics", for "Undo tidy".
+  (String, String)? _beforeTidy;
+
+  void _tidy() {
+    final (lyrics, order) = LyricsTidy.tidy(_lyrics.text);
+    if (lyrics.trim().isEmpty) return;
+    setState(() {
+      _beforeTidy = (_lyrics.text, _arrangement.text);
+      _lyrics.text = lyrics;
+      if (order.isNotEmpty) _arrangement.text = order;
+    });
+  }
   bool _saving = false;
 
   @override
@@ -191,6 +205,23 @@ class _SongEditorState extends State<SongEditor> {
                         Text('Same headings as the primary lyrics, line for line', style: TextStyle(color: k.muted, fontSize: 11)),
                       if (_lyricsTab == 'chords')
                         Text('Chords in brackets before the word: [G]Amazing [C]grace. Only the band sees them.', style: TextStyle(color: k.muted, fontSize: 11)),
+                      if (_lyricsTab == 'primary') ...[
+                        if (_beforeTidy != null)
+                          TextButton.icon(
+                            onPressed: () => setState(() {
+                              _lyrics.text = _beforeTidy!.$1;
+                              _arrangement.text = _beforeTidy!.$2;
+                              _beforeTidy = null;
+                            }),
+                            icon: const Icon(Icons.undo_rounded, size: 16),
+                            label: const Text('Undo tidy'),
+                          ),
+                        Tooltip(
+                          message: 'For lyrics pasted from a website or a message: takes out chords and numbers, '
+                              'finds the chorus, verses, pre-chorus and bridge, and the order they are sung',
+                          child: TextButton.icon(onPressed: _tidy, icon: const Icon(Icons.auto_fix_high_rounded, size: 16), label: const Text('Tidy pasted lyrics')),
+                        ),
+                      ],
                     ]),
                     const SizedBox(height: 8),
                     if (_lyricsTab == 'chords')

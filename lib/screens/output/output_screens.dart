@@ -11,6 +11,7 @@ import '../../widgets/animated_logo.dart';
 import '../../widgets/caption_bar.dart';
 import '../../widgets/follow_qr_card.dart';
 import '../../widgets/led_canvas.dart';
+import '../../widgets/screen_props_layer.dart';
 import '../../widgets/slide_view.dart';
 import '../../widgets/stage_view.dart';
 import '../../data/stage_layout.dart';
@@ -47,9 +48,18 @@ class MainOutputScreen extends StatelessWidget {
         backgroundColor: Colors.black,
         body: Obx(() => Stack(fit: StackFit.expand, children: [
               SlideView(state: c.live.value, playVideo: true),
+              // The logo in the corner and the social line (Tools › Screens & overlays).
+              if (c.extras['props'] is Map)
+                Positioned.fill(
+                  child: ScreenPropsLayer(
+                    props: Map<String, dynamic>.from(c.extras['props'] as Map),
+                    hidden: c.live.value.black || c.live.value.logo,
+                  ),
+                ),
               if (c.caption['on'] == true) Positioned.fill(child: IgnorePointer(child: CaptionBar(cap: Map<String, dynamic>.of(c.caption)))),
               if (c.extras['follow'] is Map) Positioned.fill(child: IgnorePointer(child: FollowQrCard(follow: Map<String, dynamic>.from(c.extras['follow'] as Map)))),
               _EmergencyCover(emergency: c.led.value.emergency, outputId: 'main'),
+              if (_testPattern(c, 'main') case final kind?) Positioned.fill(child: ScreenTestPattern(kind: kind)),
               if (!c.connected.value) ...[
                 const Center(child: FittedBox(fit: BoxFit.scaleDown, child: Padding(padding: EdgeInsets.all(60), child: AnimatedLogo(size: 80)))),
                 Positioned(
@@ -79,11 +89,21 @@ class StageOutputScreen extends StatelessWidget {
           return Stack(fit: StackFit.expand, children: [
             StageView(state: l, layout: StageLayout.fromJson(l.stageLayout), connected: c.connected.value),
             _EmergencyCover(emergency: c.led.value.emergency, outputId: 'stage'),
+            if (_testPattern(c, 'stage') case final kind?) Positioned.fill(child: ScreenTestPattern(kind: kind)),
           ]);
         }),
       ),
     );
   }
+}
+
+/// The test pattern this window shows ('grid', 'bars', 'white', 'black'), or null.
+String? _testPattern(OutputClient c, String window) {
+  final t = c.extras['test'];
+  if (t is! Map) return null;
+  final on = '${t['on'] ?? ''}';
+  if (on != window && on != 'both') return null;
+  return '${t['kind'] ?? 'grid'}';
 }
 
 /// The emergency message over a main or stage window, when the operator includes it.

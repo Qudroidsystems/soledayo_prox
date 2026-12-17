@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/cockpit.dart';
 import '../../widgets/motion.dart';
+import 'screens_dialog.dart';
 import 'captions_dialog.dart';
 import 'follow_dialog.dart';
 import 'livestream_dialog.dart';
@@ -33,6 +34,7 @@ class ServiceToolsDialog extends StatelessWidget {
   static List<ServiceTool> get tools => [
         ServiceTool(CupertinoIcons.captions_bubble_fill, 'Live captions', 'Subtitles of the sermon, translated', CaptionsDialog.color, CaptionsDialog.open),
         ServiceTool(CupertinoIcons.qrcode_viewfinder, 'Follow along', 'A QR code for phones: verses, lyrics, notes', FollowDialog.color, FollowDialog.open),
+        ServiceTool(CupertinoIcons.rectangle_on_rectangle, 'Screens & overlays', 'Logo in the corner, social line, timer, test patterns', ScreensDialog.color, ScreensDialog.open),
         ServiceTool(CupertinoIcons.dot_radiowaves_left_right, 'Livestream', 'NDI output and lower thirds for the stream', LivestreamDialog.color, LivestreamDialog.open),
         ServiceTool(CupertinoIcons.music_mic, 'Band view', 'Chords, key and next part for musicians', BandDialog.color, BandDialog.open),
         ServiceTool(CupertinoIcons.slider_horizontal_3, 'Controllers', 'Clickers, Stream Deck, MIDI pads, foot pedals', ControllersDialog.color, ControllersDialog.open),

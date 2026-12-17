@@ -56,8 +56,14 @@ class _SermonSummaryDialogState extends State<SermonSummaryDialog> {
 
   Future<void> _save(SermonRecap r, String ext) async {
     final name = 'Sermon ${r.date.year}-${r.date.month.toString().padLeft(2, '0')}-${r.date.day.toString().padLeft(2, '0')}.$ext';
-    final Uint8List bytes = ext == 'pdf' ? await SermonSummary.pdf(r) : Uint8List.fromList(utf8.encode(r.text));
-    final path = await FileChooser.save(name: name, bytes: bytes, prompt: 'Save the sermon summary', mime: ext == 'pdf' ? 'application/pdf' : 'text/plain');
+    final Uint8List bytes = switch (ext) {
+      'pdf' => await SermonSummary.pdf(r),
+      'md' => Uint8List.fromList(utf8.encode(r.markdown)),
+      'doc' => Uint8List.fromList(utf8.encode(r.wordHtml)),
+      _ => Uint8List.fromList(utf8.encode(r.text)),
+    };
+    final mime = switch (ext) { 'pdf' => 'application/pdf', 'md' => 'text/markdown', 'doc' => 'application/msword', _ => 'text/plain' };
+    final path = await FileChooser.save(name: name, bytes: bytes, prompt: 'Save the sermon summary', mime: mime);
     if (path != null && mounted) Toaster.show(context, 'Saved $path');
   }
 
@@ -213,6 +219,8 @@ class _SermonSummaryDialogState extends State<SermonSummaryDialog> {
           CButton('Copy', icon: CupertinoIcons.doc_on_doc, height: 34, onPressed: () => _copy(r.text, 'Summary')),
           CButton('Copy a social post', icon: CupertinoIcons.heart_fill, height: 34, color: SermonSummaryDialog.color, onPressed: () => _copy(r.post, 'Post')),
           CButton('Save PDF', icon: CupertinoIcons.doc_richtext, height: 34, color: k.brand, onPressed: () => _save(r, 'pdf')),
+          CButton('Save for Word', icon: CupertinoIcons.doc_text, height: 34, onPressed: () => _save(r, 'doc')),
+          CButton('Save Markdown', icon: CupertinoIcons.number, height: 34, onPressed: () => _save(r, 'md')),
           CButton('Save text', icon: CupertinoIcons.doc_plaintext, height: 34, onPressed: () => _save(r, 'txt')),
           if (Get.isRegistered<ConnectHub>() && ConnectHub.to.active)
             CButton('Send to the team', icon: CupertinoIcons.paperplane_fill, height: 34, color: k.green, onPressed: () async {
