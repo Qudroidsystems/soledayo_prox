@@ -6,6 +6,7 @@ import '../../core/cockpit.dart';
 import '../../core/config.dart';
 import '../../core/fonts.dart';
 import '../../services/operator_link.dart';
+import '../../services/presenter_cloud.dart';
 import '../../widgets/cockpit_widgets.dart';
 import '../../widgets/motion.dart';
 
@@ -124,6 +125,37 @@ class _OperatorsDialogState extends State<OperatorsDialog> {
         ),
       ];
 
+  /// The name phones see, and whether phones may control this laptop from off the Wi-Fi.
+  List<Widget> _phones(Cockpit k) {
+    final c = PresenterCloud.to;
+    return [
+      const SizedBox(height: 6),
+      Row(children: [
+        Expanded(
+          child: TextFormField(
+            initialValue: c.name.value,
+            decoration: const InputDecoration(isDense: true, labelText: 'Name phones and other laptops see', hintText: 'Main laptop'),
+            onFieldSubmitted: c.setName,
+            onChanged: (v) => c.name.value = v,
+            onTapOutside: (_) => c.setName(c.name.value),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Icon(c.online.value ? Icons.cloud_done_rounded : Icons.cloud_off_rounded, size: 18, color: c.online.value ? k.green : k.muted),
+        const SizedBox(width: 6),
+        Text(c.online.value ? 'Listed on the church server' : 'Wi-Fi only', style: TextStyle(color: k.muted, fontSize: 12)),
+      ]),
+      if (c.problem.value.isNotEmpty) Text(c.problem.value, style: TextStyle(color: k.amber, fontSize: 12)),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: c.relay.value,
+        onChanged: c.setRelay,
+        title: Text('Phones can control this laptop from anywhere', style: TextStyle(color: k.text, fontSize: 13)),
+        subtitle: Text('Through the church server, for team members whose role allows it. Off: only on this Wi-Fi with the PIN.', style: TextStyle(color: k.muted, fontSize: 12)),
+      ),
+    ];
+  }
+
   /// This laptop drives the screens: others can join it, or it can join another.
   List<Widget> _mainView(Cockpit k, Widget Function(String) head) {
     final ops = p.operators;
@@ -140,6 +172,8 @@ class _OperatorsDialogState extends State<OperatorsDialog> {
         Text('PIN  ', style: TextStyle(color: k.muted)),
         Text(p.pin.value, style: AppFonts.readout(k.amber, size: 18)),
       ]),
+      Text('Or open SOLEDAYO Connect on the laptop or phone: it finds this laptop by itself.', style: TextStyle(color: k.muted, fontSize: 12)),
+      if (Get.isRegistered<PresenterCloud>()) ..._phones(k),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         value: p.operatorApprove.value,
@@ -179,6 +213,17 @@ class _OperatorsDialogState extends State<OperatorsDialog> {
       head('Or join another laptop'),
       Text('Use this when another laptop drives the screens and you help with one part.', style: TextStyle(color: k.muted, fontSize: 12)),
       const SizedBox(height: 8),
+      if (Get.isRegistered<PresenterCloud>() && PresenterCloud.to.nearby.isNotEmpty) ...[
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          for (final f in PresenterCloud.to.nearby)
+            ActionChip(
+              avatar: Icon(Icons.laptop_mac_rounded, size: 16, color: k.green),
+              label: Text('${f.name} · ${f.host}'),
+              onPressed: () => setState(() => _host.text = f.address),
+            ),
+        ]),
+        const SizedBox(height: 8),
+      ],
       Row(children: [
         Expanded(flex: 3, child: TextField(controller: _host, decoration: InputDecoration(isDense: true, labelText: 'Main laptop address', hintText: '192.168.1.20 (port ${AppConfig.port})'))),
         const SizedBox(width: 8),

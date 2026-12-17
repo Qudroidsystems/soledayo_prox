@@ -4,15 +4,31 @@ import 'dart:io';
 import 'media_store.dart';
 import 'remote_pages.dart';
 
+/// The version of the messages below. Raise it when a message changes in a way older phones or laptops
+/// would misread; adding a field does not need a new version. See docs/presenter-protocol.md.
+const int hubProto = 1;
+
 /// Someone connected to the laptop: an output window, a stage display, a phone remote or a browser.
 class HubClient {
   HubClient(this.id, this.ws, {required this.local});
 
+  /// Someone who is not on a socket here: a phone whose commands come through the church server.
+  HubClient.relayed(this.id, {required this.name, this.role = 'remote'})
+      : ws = null,
+        local = false,
+        canControl = true;
+
   final String id;
 
-  /// null for commands that come over HTTP (Stream Deck, Companion) rather than a live connection.
+  /// null for commands that come over HTTP (Stream Deck, Companion) or through the church server.
   final WebSocket? ws;
   final bool local;
+
+  /// What the other side said it is in its hello: app ("SoleXpro", "SOLEDAYO Connect", "browser"),
+  /// its version and the protocol version it speaks (0 = an older one that did not say).
+  String app = '';
+  String version = '';
+  int proto = 0;
 
   /// output | stage | led | remote | operator | viewer
   String role = 'viewer';
@@ -40,10 +56,14 @@ class HubClient {
 ///  - http://…:4646/output  the main output in a browser (smart TV, OBS browser source)
 ///  - http://…:4646/lower   livestream lower third, see-through (OBS / vMix browser source; add ?timer for the countdown)
 ///  - POST http://…:4646/upload?name=…   a second operator copies a picture or video here (needs the PIN)
+///  - GET  http://…:4646/info    who this is (name, version, protocol, features): phones check an address with it
+///
+/// Laptops also say they are here on UDP port 4647 every two seconds (see presenter_beacon.dart), and
+/// check in with the church server when signed in (presenter_cloud.dart).
 ///
 /// Windows on this laptop are trusted; phones must give the PIN before they can control anything.
 class HubServer {
-  HubServer({required this.port, required this.pin, required this.snapshot, required this.onCommand, this.onClientsChanged, this.operatorExtra});
+  HubServer({required this.port, required this.pin, required this.snapshot, required this.onCommand, this.onClientsChanged, this.operatorExtra, this.info});
 
   /// More web pages (path → HTML), added by features such as follow-along, captions and the band view.
   static final Map<String, String Function()> pages = {};
@@ -68,6 +88,18 @@ class HubServer {
 
   /// Added to the state sent to joined operators (the live item's slides and theme).
   final Map<String, dynamic> Function()? operatorExtra;
+
+  /// Who this laptop is, for /info and the auth answer: {name, version, features}.
+  final Map<String, dynamic> Function()? info;
+
+  /// The whole answer of GET /info.
+  Map<String, dynamic> infoJson() => {
+        'app': 'SoleXpro',
+        'proto': hubProto,
+        'port': boundPort,
+        'needsPin': true,
+        ...?info?.call(),
+      };
 
   /// Called whenever someone connects, identifies or leaves.
   final void Function(List<HubClient> clients)? onClientsChanged;
@@ -113,6 +145,14 @@ class HubServer {
         _clients[client.id] = client;
         ws.listen((data) => _onMessage(client, data), onDone: () => _drop(client), onError: (_) => _drop(client));
       } catch (_) {}
+      return;
+    }
+    if (path == '/info') {
+      req.response.headers.contentType = ContentType.json;
+      req.response.headers.set('Access-Control-Allow-Origin', '*');
+      req.response.headers.set('Cache-Control', 'no-store');
+      req.response.write(jsonEncode(infoJson()));
+      await req.response.close();
       return;
     }
     if (path == '/upload' && req.method == 'POST') {
@@ -240,13 +280,16 @@ class HubServer {
         c.role = (msg['role'] as String?) ?? 'viewer';
         c.name = ((msg['name'] as String?) ?? '').trim();
         c.ledId = (msg['led'] as String?) ?? '';
+        c.app = '${msg['app'] ?? ''}';
+        c.version = '${msg['version'] ?? ''}';
+        c.proto = (msg['proto'] as num?)?.toInt() ?? 0;
         final needsPin = c.role == 'remote' || c.role == 'operator';
         if (needsPin) {
           c.canControl = c.local || (msg['pin']?.toString() ?? '') == pin();
           if (c.name.isEmpty) c.name = c.role == 'operator' ? 'Operator' : 'Phone';
         }
         if (c.role == 'operator') c.lane = (msg['lane'] as String?) ?? 'all';
-        c.send(jsonEncode({'type': 'auth', 'ok': !needsPin || c.canControl, 'canControl': c.canControl}));
+        c.send(jsonEncode({'type': 'auth', 'ok': !needsPin || c.canControl, 'canControl': c.canControl, 'id': c.id, ...infoJson()}));
         if (needsPin && !c.canControl) {
           Future<void>.delayed(const Duration(milliseconds: 300), () => c.ws?.close());
           return;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'widgets/word_study.dart';
 import 'dart:async';
 
@@ -43,6 +45,7 @@ import 'services/song_follower.dart';
 import 'services/recorder.dart';
 import 'services/operator_link.dart';
 import 'services/connect_hub.dart';
+import 'services/presenter_cloud.dart';
 import 'data/models.dart';
 import 'services/activity_log.dart';
 import 'services/team.dart';
@@ -189,6 +192,13 @@ Future<void> main(List<String> args) async {
 
     // SOLEDAYO Connect: songs and announcements from phones, team chat, phones following the service, AI help.
     final connect = await Get.putAsync(() => ConnectHub().start(), permanent: true);
+    // Working with other laptops and phones: found on the Wi-Fi, listed and controlled through the church server.
+    await Get.putAsync(() => PresenterCloud().start(), permanent: true);
+    final saveOnQuit = OutputService.to.beforeQuit;
+    OutputService.to.beforeQuit = () {
+      saveOnQuit?.call();
+      unawaited(PresenterCloud.to.leave());
+    };
     final presenter = Presenter.to;
     connect.onNotice = (text, urgent) => presenter.say(urgent ? 'URGENT · $text' : text);
     void shareSongs() => connect.shareSongs([
