@@ -81,6 +81,9 @@ class Recorder extends GetxService {
 
   /// Which screen to record: the one the main output is on (counted the way macOS lists them,
   /// main screen first), or the main screen.
+  /// Which screen (0 = the main one) the main output is on.
+  int get outputScreenIndex => _screenNumber();
+
   int _screenNumber() {
     final out = Get.isRegistered<OutputService>() ? OutputService.to : null;
     if (out == null) return 0;

@@ -18,6 +18,7 @@ import '../../widgets/slide_view.dart';
 import 'song_editor.dart';
 import 'mark_words_dialog.dart';
 import 'read_aloud_dialog.dart';
+import 'social_button.dart';
 import '../../services/emphasis.dart';
 import '../../services/read_aloud.dart';
 import 'message_dialog.dart';
@@ -447,6 +448,7 @@ class _ControlBarState extends State<ControlBar> {
               tooltip: 'The computer reads the passage on the screens, in the voice you choose',
               onPressed: () => ReadAloudDialog.open(context)),
           const ReadAloudQuick(),
+          const SocialButton(),
           CButton('Themes', icon: Icons.style_outlined, onPressed: () => ThemeEditor.open(context)),
           CButton('Templates', icon: Icons.auto_awesome_mosaic_outlined, color: k.cyan, onPressed: () => TemplateGallery.open(context)),
           CButton(p.nameTag.value.isEmpty ? 'Name tag' : 'Name tag (on)',

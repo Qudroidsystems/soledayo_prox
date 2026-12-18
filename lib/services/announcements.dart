@@ -12,7 +12,10 @@ import 'card_painter.dart';
 
 /// One notice in the pre-service loop.
 class Announcement {
-  Announcement({required this.id, this.kicker = 'Announcement', required this.title, this.body = '', this.picture = '', this.scheme = 0, this.on = true, this.until = ''});
+  Announcement({required this.id, this.kicker = 'Announcement', required this.title, this.body = '', this.picture = '', this.scheme = 0, this.on = true, this.until = '', this.graphic = false});
+
+  /// [picture] is a finished graphic (sent from SoleXpro Social): shown full screen as it is.
+  bool graphic;
 
   final String id;
   String kicker;
@@ -36,7 +39,7 @@ class Announcement {
     return !DateTime(now.year, now.month, now.day).isAfter(d);
   }
 
-  Map<String, dynamic> toJson() => {'id': id, 'k': kicker, 't': title, 'b': body, 'p': picture, 's': scheme, 'on': on, 'u': until};
+  Map<String, dynamic> toJson() => {'id': id, 'k': kicker, 't': title, 'b': body, 'p': picture, 's': scheme, 'on': on, 'u': until, if (graphic) 'g': true};
 
   factory Announcement.fromJson(Map j) => Announcement(
         id: '${j['id']}',
@@ -47,6 +50,7 @@ class Announcement {
         scheme: (j['s'] as num?)?.toInt() ?? 0,
         on: j['on'] != false,
         until: '${j['u'] ?? ''}',
+        graphic: j['g'] == true,
       );
 }
 
@@ -174,7 +178,7 @@ class Announcements extends GetxService {
   List<CardSpec> specs() {
     final out = <CardSpec>[
       for (final a in items)
-        if (a.current) CardSpec(kicker: a.kicker, title: a.title, body: a.body, picture: a.picture, scheme: a.scheme),
+        if (a.current) CardSpec(kicker: a.kicker, title: a.title, body: a.body, picture: a.picture, scheme: a.scheme, full: a.graphic && a.picture.isNotEmpty),
     ];
     final week = thisWeek;
     if (birthdays.value && week.isNotEmpty) {

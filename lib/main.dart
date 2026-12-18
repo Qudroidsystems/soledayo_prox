@@ -21,6 +21,7 @@ import 'services/media_store.dart';
 import 'services/output_service.dart';
 import 'services/verse_listener.dart';
 import 'services/live_captions.dart';
+import 'services/social_link.dart';
 import 'services/live_stream.dart';
 import 'services/band_view.dart';
 import 'services/hardware_control.dart';
@@ -189,6 +190,7 @@ Future<void> main(List<String> args) async {
     BandView.to.watch(); // musicians' view at /band
     LiveStream.to.watch(); // livestream lower-third settings
     LiveCaptions.to.watch(); // live captions and translation (screens, /captions, phones)
+    SocialLink.to.watch(); // SoleXpro Social: moments, speaker, screen pictures, graphics into the loop
     await Get.putAsync(() => Recorder().start(), permanent: true); // recording the live output
     if (Store.ndiOn) unawaited(OutputService.to.open(OutputKind.ndi)); // NDI was on last time
 
