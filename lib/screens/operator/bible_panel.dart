@@ -12,6 +12,7 @@ import '../../data/bible_import.dart';
 import '../../data/models.dart';
 import '../../services/bible_store.dart';
 import '../../services/file_chooser.dart';
+import '../../services/speech_settings.dart';
 import '../../widgets/cockpit_widgets.dart';
 import '../../controllers/bible_style.dart';
 import '../../data/scripture_matcher.dart';
@@ -37,8 +38,21 @@ enum _Mode { books, chapters, chapter, words }
 class _BiblePanelState extends State<BiblePanel> {
   final _ctl = TextEditingController();
   late final FocusNode _focus = FocusNode(onKeyEvent: _onKey);
-  final _scroll = ScrollController();
-  final _firstSelected = GlobalKey();
+  // A new chapter gets its own scroll controller and selection key: while the old chapter fades
+  // out it still holds its own (one key or controller in two places at once is an error).
+  ScrollController _scroll = ScrollController();
+  GlobalKey _firstSelected = GlobalKey();
+  String _chapterKey = '';
+
+  void _newChapter() {
+    final key = '$_book-$_chapter';
+    if (key == _chapterKey) return;
+    _chapterKey = key;
+    final old = _scroll;
+    _scroll = ScrollController();
+    _firstSelected = GlobalKey();
+    Future<void>.delayed(const Duration(milliseconds: 600), old.dispose);
+  }
   Timer? _searchDebounce;
 
   _Mode _mode = _Mode.books;
@@ -55,8 +69,60 @@ class _BiblePanelState extends State<BiblePanel> {
 
   Presenter get p => Presenter.to;
 
+  // ---- following the screens: each verse that goes live is opened and highlighted here
+  Worker? _follow, _followOn;
+  String _followed = '';
+  DateTime _typedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  @override
+  void initState() {
+    super.initState();
+    _follow = ever<int>(p.version, (_) => _followLive());
+    // Turned on or off here, in Live scripture setup, or elsewhere.
+    _followOn = ever<bool>(SpeechSettings.to.bibleFollow, (_) {
+      _followed = '';
+      _followLive();
+      if (mounted) setState(() {});
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _followLive());
+  }
+
+  /// The verse on the screens, when scripture is live.
+  BibleRef? get _liveRef {
+    if (p.liveItem.value?.kind != ScheduleKind.scripture) return null;
+    final r = p.liveVerse;
+    return r?.from == null ? null : r;
+  }
+
+  void _followLive() {
+    if (!mounted || !SpeechSettings.to.bibleFollow.value) return;
+    final r = _liveRef;
+    if (r == null || r.label == _followed) return;
+    // The operator is typing a reference: leave the panel alone until they stop.
+    if (_focus.hasFocus && DateTime.now().difference(_typedAt) < const Duration(seconds: 4)) return;
+    final b = p.bible.value;
+    if (b == null || b.chapterCount(r.book) < r.chapter) return;
+    _followed = r.label;
+    setState(() {
+      _candidates = const [];
+      _message = null;
+      _mode = _Mode.chapter;
+      _book = r.book;
+      _chapter = r.chapter;
+      _from = r.from;
+      _to = r.to ?? r.from;
+    });
+    final t = r.label.replaceAll('–', '-');
+    _ctl.value = TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
+    _scrollToSelection();
+  }
+
+  void _setFollow(bool on) => SpeechSettings.to.setBibleFollow(on);
+
   @override
   void dispose() {
+    _follow?.dispose();
+    _followOn?.dispose();
     _searchDebounce?.cancel();
     _ctl.dispose();
     _focus.dispose();
@@ -69,6 +135,7 @@ class _BiblePanelState extends State<BiblePanel> {
   static String _clean(String s) => s.trim().replaceAll(RegExp(r'[:.\-–\s]+$'), '');
 
   void _onChanged(String text) {
+    if (_focus.hasFocus) _typedAt = DateTime.now();
     _searchDebounce?.cancel();
     final t = text.trim();
     _message = null;
@@ -401,6 +468,15 @@ class _BiblePanelState extends State<BiblePanel> {
                   ToolIcon(icon: Icons.grid_view_rounded, label: 'Books', tooltip: 'All the books', onTap: () => _setText('')),
                   const SizedBox(width: 6),
                   ToolIcon(
+                    icon: Icons.my_location_rounded,
+                    tooltip: SpeechSettings.to.bibleFollow.value
+                        ? 'Following the screens: each verse that goes live (found by listening or put up by hand) opens here, highlighted. Click to stop.'
+                        : 'Follow the screens: open and highlight each verse here as it goes live',
+                    on: SpeechSettings.to.bibleFollow.value,
+                    onTap: () => _setFollow(!SpeechSettings.to.bibleFollow.value),
+                  ),
+                  const SizedBox(width: 6),
+                  ToolIcon(
                     icon: Icons.translate_rounded,
                     tooltip: st.strongs.value ? 'Hide Strong\'s numbers' : 'Show Strong\'s Greek and Hebrew numbers (KJV)',
                     on: st.strongs.value,
@@ -643,11 +719,15 @@ class _BiblePanelState extends State<BiblePanel> {
   }
 
   Widget _chapterView(Cockpit k, Bible b) {
+    _newChapter();
     final verses = b.verses(BibleRef(book: _book, chapter: _chapter));
     final chapters = b.chapterCount(_book);
     final from = _from, to = _to ?? _from;
     final selected = from != null;
     final ref = BibleRef(book: _book, chapter: _chapter, from: from, to: to);
+    // The verse on the screens, when it is in this chapter (shown only while following).
+    final live = SpeechSettings.to.bibleFollow.value ? _liveRef : null;
+    final liveHere = live != null && live.book == _book && live.chapter == _chapter;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
         IconButton(
@@ -691,6 +771,7 @@ class _BiblePanelState extends State<BiblePanel> {
                 text: text,
                 strongs: _strongsFor(b, v),
                 selected: from != null && v >= from && v <= (to ?? from),
+                live: liveHere && v >= live.from! && v <= (live.to ?? live.from!),
                 onTap: () => _select(v, extend: HardwareKeyboard.instance.isShiftPressed),
                 onDoubleTap: () {
                   _select(v, extend: false);
@@ -812,7 +893,10 @@ class _Chip extends StatelessWidget {
 
 /// One verse in the chapter list or the word-search results.
 class _VerseRow extends StatelessWidget {
-  const _VerseRow({super.key, required this.number, required this.text, required this.selected, required this.onTap, required this.onDoubleTap, this.label, this.strongs});
+  const _VerseRow({super.key, required this.number, required this.text, required this.selected, required this.onTap, required this.onDoubleTap, this.label, this.strongs, this.live = false});
+
+  /// On the screens now: shown in the live colour with a LIVE tag.
+  final bool live;
 
   final List<StrongsToken>? strongs;
   final int? number;
@@ -836,12 +920,12 @@ class _VerseRow extends StatelessWidget {
           margin: const EdgeInsets.only(bottom: 3),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           decoration: BoxDecoration(
-            color: selected ? k.brand.withValues(alpha: 0.16) : Colors.transparent,
+            color: live ? k.accentWash : selected ? k.brand.withValues(alpha: 0.16) : Colors.transparent,
             borderRadius: BorderRadius.circular(k.apple ? 8 : 6),
-            border: Border.all(color: selected ? k.brand : Colors.transparent),
+            border: Border.all(color: live ? k.accent : selected ? k.brand : Colors.transparent, width: live ? 1.5 : 1),
           ),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (number != null) SizedBox(width: 28, child: Text('$number', style: AppFonts.readout(selected ? k.brand : k.muted, size: 12))),
+            if (number != null) SizedBox(width: 28, child: Text('$number', style: AppFonts.readout(live ? k.accent : selected ? k.brand : k.muted, size: 12))),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 if (label != null) Text(label!, style: TextStyle(color: k.cyan, fontSize: 11, fontWeight: FontWeight.w700)),
@@ -873,6 +957,13 @@ class _VerseRow extends StatelessWidget {
                   ),
               ]),
             ),
+            if (live)
+              Container(
+                margin: const EdgeInsets.only(left: 6, top: 1),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(color: k.accent, borderRadius: BorderRadius.circular(4)),
+                child: Text('LIVE', style: TextStyle(color: k.onAccent, fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: 0.6)),
+              ),
           ]),
         ),
       ),

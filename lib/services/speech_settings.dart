@@ -32,6 +32,10 @@ class SpeechSettings extends GetxController {
   /// Spoken references go straight to the screens (Auto-live), kept between services.
   final RxBool autoLive = (_box.read<bool>('speech_auto_live') ?? true).obs;
 
+  /// The Bible panel follows the screens: each verse that goes live (found by listening, or put up
+  /// any other way) is opened, scrolled to and highlighted there.
+  final RxBool bibleFollow = (_box.read<bool>('speech_bible_follow') ?? true).obs;
+
   /// The church's own words (pastor's name, church name, local words) the recogniser should expect.
   final RxList<String> words = <String>[...(_box.read<List>('speech_words') ?? const []).map((e) => '$e')].obs;
 
@@ -70,6 +74,11 @@ class SpeechSettings extends GetxController {
   void setParaphrase(bool v) {
     paraphrase.value = v;
     _box.write('speech_paraphrase', v);
+  }
+
+  void setBibleFollow(bool v) {
+    bibleFollow.value = v;
+    _box.write('speech_bible_follow', v);
   }
 
   void setAutoLive(bool v) {

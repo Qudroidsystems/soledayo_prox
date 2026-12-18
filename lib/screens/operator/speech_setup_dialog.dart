@@ -202,6 +202,8 @@ class _SpeechSetupDialogState extends State<SpeechSetupDialog> {
             const SizedBox(height: 14),
             _heading(k, 'Scripture', 'What happens when a verse is heard'),
             _versionRow(k),
+            _row(k, 'Bible follows the screens', 'Each verse that goes live opens in the Bible panel, scrolled to and highlighted',
+                Switch(value: _ss.bibleFollow.value, onChanged: _ss.setBibleFollow)),
             _row(k, 'Auto-project spoken references', '“John three sixteen”, “verse 17”, “the next verse” go straight to the screens',
                 Switch(value: _ss.autoLive.value, onChanged: _ss.setAutoLive)),
             _row(k, 'Quotes and phrases', 'Verses quoted or recited without the reference', _phraseChoice(k)),
