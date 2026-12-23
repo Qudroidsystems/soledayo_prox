@@ -8,7 +8,7 @@ import '../core/config.dart';
 import '../widgets/animated_logo.dart';
 import '../widgets/brand.dart';
 
-/// The opening when ProX starts: the logo animates in over a slow, dark glow, the dedication fades in,
+/// The opening when SoleXpro starts: the logo animates in over a slow, dark glow, the dedication fades in,
 /// then the operator's screen fades up. A click or any key skips it.
 class IntroScreen extends StatefulWidget {
   const IntroScreen({super.key});
@@ -18,13 +18,14 @@ class IntroScreen extends StatefulWidget {
 }
 
 class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStateMixin {
-  late final AnimationController _bg = AnimationController(vsync: this, duration: const Duration(milliseconds: 4200))..forward();
+  late final AnimationController _bg;
   Timer? _done;
   bool _leaving = false;
 
   @override
   void initState() {
     super.initState();
+    _bg = AnimationController(vsync: this, duration: const Duration(milliseconds: 4200))..forward();
     _done = Timer(const Duration(milliseconds: 4000), _go);
   }
 
@@ -63,7 +64,7 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
                   gradient: RadialGradient(
                     center: Alignment(0, -0.1 + 0.1 * t),
                     radius: 0.6 + 0.5 * t,
-                    colors: [Color.lerp(const Color(0xFF05070B), const Color(0xFF16243A), t)!, const Color(0xFF05070B)],
+                    colors: [Color.lerp(const Color(0xFF05070B), const Color(0xFF1E1E1E), t)!, const Color(0xFF05070B)],
                   ),
                 ),
                 child: child,
@@ -87,6 +88,8 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
                   child: Padding(
                     padding: const EdgeInsets.all(40),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      const _AppIconIn(),
+                      const SizedBox(height: 18),
                       const AnimatedLogo(size: 64, loop: false, tagline: 'CHURCH PRESENTATION'),
                       const SizedBox(height: 36),
                       _FadeIn(
@@ -155,4 +158,29 @@ class _FadeInState extends State<_FadeIn> {
 
   @override
   Widget build(BuildContext context) => AnimatedOpacity(opacity: _o, duration: widget.duration, curve: Curves.easeOut, child: widget.child);
+}
+
+/// The SoleXpro app icon grows in with a warm glow, above the name.
+class _AppIconIn extends StatelessWidget {
+  const _AppIconIn();
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 1100),
+        builder: (context, t, child) {
+          final grow = Curves.easeOutBack.transform(t);
+          return Opacity(
+            opacity: Curves.easeOut.transform(t),
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: [BoxShadow(color: const Color(0xFFFF8A3D).withValues(alpha: 0.22 * t), blurRadius: 90, spreadRadius: 6)],
+              ),
+              child: Transform.scale(scale: 0.6 + 0.4 * grow, child: child),
+            ),
+          );
+        },
+        child: Image.asset('assets/brand/app_icon_mark.png', width: 128, height: 128, filterQuality: FilterQuality.high),
+      );
 }

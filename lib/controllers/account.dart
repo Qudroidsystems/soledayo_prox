@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 
 import '../services/cloud_api.dart';
+import '../services/team.dart';
 
 /// One set of permissions someone holds: in every programme (programId null) or in one.
 class Grant {
@@ -37,9 +38,9 @@ class Programme {
 
 /// The church account on this laptop: the server, who is signed in, and what their roles allow.
 ///
-/// With no church server set up, ProX works as before and everything is allowed.
+/// With no church server set up, SoleXpro works as before and everything is allowed.
 /// With a server, the person must sign in, and each action checks their roles. The last sign-in is
-/// kept on the laptop, so ProX keeps working (with the same permissions) when the internet drops.
+/// kept on the laptop, so SoleXpro keeps working (with the same permissions) when the internet drops.
 class Account extends GetxService {
   static Account get to => Get.find();
 
@@ -86,8 +87,30 @@ class Account extends GetxService {
 
   /// May the signed-in person do [perm] (in the current programme)? Always yes without a server.
   bool can(String perm) {
-    if (!enforced) return true;
+    if (!enforced) return !Get.isRegistered<Team>() || Team.to.can(perm); // team logins on this laptop, if turned on
     if (!signedIn.value) return false;
+    // Permissions newer than some church servers: allowed with the older permission they grew from.
+    final older = _olderPermission[perm];
+    if (older != null && _granted(older)) return true;
+    return _granted(perm);
+  }
+
+  static const _olderPermission = {
+    'rooms.control': 'outputs.manage',
+    'announcements.manage': 'live.control',
+    'giving.show': 'live.control',
+    'sermons.manage': 'live.control',
+    'backup.manage': 'settings.manage',
+    'team.manage': 'users.manage',
+    'activity.view': 'audit.view',
+    'cues.run': 'live.control',
+    'cues.edit': 'live.control',
+    'slides.design': 'media.manage',
+    'voice.control': 'live.control',
+    'screens.setup': 'outputs.manage',
+  };
+
+  bool _granted(String perm) {
     final p = programme.value;
     for (final g in grants) {
       if ((g.programId == null || g.programId == p) && g.allows(perm)) return true;
@@ -214,9 +237,9 @@ class Account extends GetxService {
 
   static String _deviceName() {
     try {
-      return 'ProX on ${Platform.localHostname}';
+      return 'SoleXpro on ${Platform.localHostname}';
     } catch (_) {
-      return 'SOLEDAYO ProX';
+      return 'SoleXpro';
     }
   }
 }

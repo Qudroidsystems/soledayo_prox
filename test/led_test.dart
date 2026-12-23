@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:soledayo_prox/data/led.dart';
+import 'package:soledayo_prox/data/led_timing.dart';
 import 'package:soledayo_prox/data/models.dart';
 import 'package:soledayo_prox/widgets/led_canvas.dart';
 

@@ -238,6 +238,38 @@ class _OutputForm extends StatelessWidget {
             if (v != null) led.goLive(o, v);
           },
         ),
+        const SizedBox(height: 10),
+        Text('Part of the layout', style: TextStyle(color: k.muted, fontSize: 12)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final (label, r) in const [
+            ('Whole canvas', Rect.fromLTWH(0, 0, 1, 1)),
+            ('Left half', Rect.fromLTWH(0, 0, 0.5, 1)),
+            ('Right half', Rect.fromLTWH(0.5, 0, 0.5, 1)),
+            ('Top half', Rect.fromLTWH(0, 0, 1, 0.5)),
+            ('Bottom half', Rect.fromLTWH(0, 0.5, 1, 0.5)),
+          ])
+            ChoiceChip(
+              label: Text(label),
+              selected: (o.rx - r.left).abs() < 0.001 && (o.ry - r.top).abs() < 0.001 && (o.rw - r.width).abs() < 0.001 && (o.rh - r.height).abs() < 0.001,
+              onSelected: (_) => _set((x) {
+                x
+                  ..rx = r.left
+                  ..ry = r.top
+                  ..rw = r.width
+                  ..rh = r.height;
+              }),
+            ),
+          if (o.isPart && !const ['Left half', 'Right half', 'Top half', 'Bottom half'].contains(o.regionLabel)) Chip(label: Text(o.regionLabel)),
+          ActionChip(
+            avatar: const Icon(Icons.view_column_outlined, size: 16),
+            label: const Text('Split across several cables…'),
+            onPressed: () => _SplitDialog.open(context, o),
+          ),
+        ]),
+        const SizedBox(height: 4),
+        Text('For a wall wider than one cable can carry: each output sends its part of the layout to its own processor input.',
+            style: TextStyle(color: k.muted, fontSize: 11)),
         const SectionTitle('Picture and sound'),
         Row(children: [
           SizedBox(width: 90, child: Text('Brightness', style: TextStyle(color: k.text, fontSize: 13))),
@@ -285,7 +317,7 @@ class _OutputForm extends StatelessWidget {
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(color: k.bezel, borderRadius: BorderRadius.circular(10), border: Border.all(color: k.line)),
           child: Text(
-            'ProX sends the whole ${o.sizeLabel} canvas to the screen you chose; the LED processor maps those pixels to the cabinets. '
+            'SoleXpro sends the whole ${o.sizeLabel} canvas to the screen you chose; the LED processor maps those pixels to the cabinets. '
             'Splitting one canvas across several cables (for walls bigger than one cable carries) comes in part 2.',
             style: TextStyle(color: k.muted, fontSize: 12),
           ),
@@ -326,6 +358,94 @@ class _OutputForm extends StatelessWidget {
         ),
         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
       ),
+    );
+  }
+}
+
+/// Makes one output per cable: the layout is cut into columns and rows, each part going to its own
+/// screen output (and processor input) at the processor's input size.
+class _SplitDialog extends StatefulWidget {
+  const _SplitDialog({required this.from});
+
+  final LedOutput from;
+
+  static Future<void> open(BuildContext context, LedOutput from) => showSmoothDialog<void>(context: context, builder: (_) => _SplitDialog(from: from));
+
+  @override
+  State<_SplitDialog> createState() => _SplitDialogState();
+}
+
+class _SplitDialogState extends State<_SplitDialog> {
+  int cols = 2, rows = 1;
+  late int w = widget.from.width, h = widget.from.height;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final led = LedWall.to;
+    final layout = led.layout(widget.from.layoutId);
+    Widget count(String label, int v, void Function(int) set) => Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(label, style: TextStyle(color: k.text)),
+          IconButton(onPressed: v > 1 ? () => setState(() => set(v - 1)) : null, icon: const Icon(Icons.remove_rounded)),
+          Text('$v', style: TextStyle(color: k.text, fontWeight: FontWeight.w700)),
+          IconButton(onPressed: v < 8 ? () => setState(() => set(v + 1)) : null, icon: const Icon(Icons.add_rounded)),
+        ]);
+    return AlertDialog(
+      backgroundColor: k.panel,
+      title: Text('Split across several cables', style: TextStyle(color: k.text)),
+      content: SizedBox(
+        width: 520,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(
+            layout == null
+                ? 'Choose the layout this output shows first.'
+                : '${layout.name} (${layout.width} × ${layout.height}) is cut into parts; each part becomes an output with its own window and cable.',
+            style: TextStyle(color: k.muted, fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+          Wrap(spacing: 16, children: [count('Across', cols, (v) => cols = v), count('Down', rows, (v) => rows = v)]),
+          const SizedBox(height: 8),
+          Wrap(spacing: 10, children: [
+            IntField(label: 'Each output width', value: w, min: 64, width: 150, onCommit: (v) => setState(() => w = v)),
+            IntField(label: 'Each output height', value: h, min: 64, width: 150, onCommit: (v) => setState(() => h = v)),
+          ]),
+          const SizedBox(height: 12),
+          AspectRatio(
+            aspectRatio: layout == null ? 16 / 9 : layout.width / layout.height,
+            child: Container(
+              decoration: BoxDecoration(border: Border.all(color: k.line), borderRadius: BorderRadius.circular(6)),
+              child: Column(children: [
+                for (var r = 0; r < rows; r++)
+                  Expanded(
+                    child: Row(children: [
+                      for (var c = 0; c < cols; c++)
+                        Expanded(
+                          child: Container(
+                            margin: const EdgeInsets.all(2),
+                            color: k.cyan.withValues(alpha: 0.12),
+                            alignment: Alignment.center,
+                            child: Text('${widget.from.name} ${r * cols + c + 1}', textAlign: TextAlign.center, style: TextStyle(color: k.text, fontSize: 11)),
+                          ),
+                        ),
+                    ]),
+                  ),
+              ]),
+            ),
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: layout == null || cols * rows < 2
+              ? null
+              : () {
+                  led.addSplitOutputs(name: widget.from.name, layoutId: layout.id, cols: cols, rows: rows, width: w, height: h);
+                  Navigator.pop(context);
+                },
+          child: Text('Add ${cols * rows} outputs'),
+        ),
+      ],
     );
   }
 }

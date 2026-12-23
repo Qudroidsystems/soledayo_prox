@@ -73,6 +73,18 @@ class _PressableState extends State<Pressable> {
 }
 
 /// An instrument panel / card. Slides in when it first appears.
+/// Marks the content of a dock place: the first [CPanel] inside drops its own frame and title.
+class DockFlat extends InheritedWidget {
+  const DockFlat({super.key, required this.on, required super.child});
+
+  final bool on;
+
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<DockFlat>()?.on ?? false;
+
+  @override
+  bool updateShouldNotify(DockFlat old) => old.on != on;
+}
+
 class CPanel extends StatelessWidget {
   const CPanel({super.key, required this.child, this.title, this.trailing, this.padding = const EdgeInsets.all(14), this.borderColor});
 
@@ -85,6 +97,26 @@ class CPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = Cockpit.of(context);
+    // Inside a dock place, the place draws the frame and the title: keep only the content
+    // (and the panel's own buttons, on the right).
+    if (DockFlat.of(context)) {
+      final inner = DockFlat(on: false, child: child);
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: child is Expanded ? MainAxisSize.max : MainAxisSize.min, children: [
+          if (trailing != null) ...[
+            Row(children: [
+              Expanded(
+                child: Text(title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+              ),
+              Flexible(flex: 3, child: Align(alignment: Alignment.centerRight, child: trailing!)),
+            ]),
+            const SizedBox(height: 8),
+          ],
+          inner,
+        ]),
+      );
+    }
     final appleCard = c.apple && borderColor == null;
     return Appear(
       child: AnimatedContainer(
@@ -109,6 +141,18 @@ class CPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+/// How big the console buttons below it are: 'full', 'compact' or 'icons' (labels become tooltips).
+class ControlSize extends InheritedWidget {
+  const ControlSize({super.key, required this.size, required super.child});
+
+  final String size;
+
+  static String of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<ControlSize>()?.size ?? 'full';
+
+  @override
+  bool updateShouldNotify(ControlSize old) => old.size != size;
 }
 
 /// A console button. [color] tints the border and text; [filled] fills it.
@@ -137,21 +181,56 @@ class _CButtonState extends State<CButton> {
   Widget build(BuildContext context) {
     final c = Cockpit.of(context);
     final w = widget;
-    final tint = w.color ?? (c.apple ? c.cyan : c.text);
+    final sizing = ControlSize.of(context);
+    final small = sizing != 'full';
+    final iconOnly = sizing == 'icons' && w.icon != null;
+    final height = small ? (w.height < 30 ? w.height : 30.0) : w.height;
+    final soft = c.apple || c.mono; // Studio and Apple: sentence-case labels, softer shapes
+    final tint = w.color ?? (c.apple ? c.cyan : (c.mono ? c.brand : c.text));
     final enabled = w.onPressed != null;
-    final fg = w.filled ? (c.isDark && !c.apple ? const Color(0xFF111111) : Colors.white) : tint;
+    final onTint = tint.computeLuminance() > 0.45 ? const Color(0xFF111111) : Colors.white;
+    final coloured = w.color != null || (soft && w.filled);
+    final fg = w.filled ? onTint : (w.color != null ? tint : c.text);
     final radius = BorderRadius.circular(c.apple ? 10 : 8);
 
-    // Background: filled colour, or the bezel — slightly tinted under the mouse.
-    Color bg = w.filled ? tint : c.bezel;
-    if (enabled && _hover) bg = w.filled ? Color.lerp(tint, Colors.white, 0.12)! : Color.lerp(c.bezel, tint, 0.10)!;
-    final borderColor = c.apple ? Colors.transparent : (w.color == null || w.filled ? (_hover && enabled ? c.muted : c.line) : tint);
+    // Filled: a gentle top-to-bottom gradient of the colour. Coloured outline: a wash of the colour.
+    // Plain: the bezel, tinted a little under the mouse.
+    final lift = enabled && _hover && !_down;
+    Gradient? gradient;
+    Color bg;
+    if (w.filled) {
+      final top = Color.lerp(tint, Colors.white, lift ? 0.16 : 0.08)!;
+      final bottom = Color.lerp(tint, Colors.black, 0.10)!;
+      gradient = LinearGradient(colors: [top, bottom], begin: Alignment.topCenter, end: Alignment.bottomCenter);
+      bg = tint;
+    } else if (w.color != null && soft) {
+      bg = tint.withValues(alpha: lift ? 0.18 : 0.10);
+    } else {
+      bg = lift ? Color.lerp(c.chip, c.text, c.isDark ? 0.07 : 0.04)! : c.chip;
+    }
+    final borderColor = c.apple && !coloured
+        ? Colors.transparent
+        : w.filled
+            ? Colors.white.withValues(alpha: c.isDark ? 0.10 : 0.18)
+            : (w.color != null ? tint.withValues(alpha: soft ? (lift ? 0.7 : 0.45) : 1) : (lift ? c.muted.withValues(alpha: 0.6) : c.edge));
+    final shadow = <BoxShadow>[
+      if (w.filled && enabled) BoxShadow(color: tint.withValues(alpha: lift ? 0.42 : 0.22), blurRadius: lift ? 16 : 8, offset: const Offset(0, 3)),
+      if (!w.filled && enabled && lift) BoxShadow(color: Colors.black.withValues(alpha: c.isDark ? 0.35 : 0.10), blurRadius: 10, offset: const Offset(0, 3)),
+    ];
 
-    final labelStyle = c.apple ? TextStyle(color: fg, fontSize: 14, fontWeight: FontWeight.w600) : AppFonts.label(fg, size: 14);
+    final labelStyle = soft
+        ? TextStyle(color: fg, fontSize: small ? 12 : 13, fontWeight: FontWeight.w600, letterSpacing: 0.1)
+        : AppFonts.label(fg, size: small ? 12 : 14);
     final child = Row(mainAxisSize: w.expand ? MainAxisSize.max : MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-      if (w.icon != null) Icon(w.icon, size: 18, color: fg),
-      if (w.icon != null && w.label.isNotEmpty) const SizedBox(width: 6),
-      if (w.label.isNotEmpty) Flexible(child: Text(c.apple ? w.label : w.label.toUpperCase(), overflow: TextOverflow.ellipsis, style: labelStyle)),
+      if (w.icon != null)
+        AnimatedScale(
+          scale: lift ? 1.1 : 1,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutBack,
+          child: Icon(w.icon, size: small ? 15 : (soft ? 17 : 18), color: fg),
+        ),
+      if (w.icon != null && w.label.isNotEmpty && !iconOnly) SizedBox(width: small ? 5 : 7),
+      if (w.label.isNotEmpty && !iconOnly) Flexible(child: Text(soft ? w.label : w.label.toUpperCase(), overflow: TextOverflow.ellipsis, style: labelStyle)),
     ]);
 
     final button = MouseRegion(
@@ -166,28 +245,29 @@ class _CButtonState extends State<CButton> {
         onPointerUp: (_) => setState(() => _down = false),
         onPointerCancel: (_) => setState(() => _down = false),
         child: AnimatedScale(
-          scale: enabled && _down ? 0.94 : 1,
+          scale: enabled && _down ? 0.95 : 1,
           duration: const Duration(milliseconds: 110),
           curve: Curves.easeOut,
-          child: AnimatedOpacity(
-            opacity: enabled ? 1 : 0.4,
-            duration: const Duration(milliseconds: 200),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              decoration: BoxDecoration(
-                color: bg,
-                borderRadius: radius,
-                border: Border.all(color: borderColor),
-                boxShadow: w.filled && enabled && _hover ? [BoxShadow(color: tint.withValues(alpha: 0.35), blurRadius: 12)] : null,
-              ),
-              child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  borderRadius: radius,
-                  onTap: w.onPressed,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: w.height, minWidth: 44),
-                    child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Center(widthFactor: 1, child: child)),
+          child: AnimatedSlide(
+            offset: Offset(0, lift ? -0.03 : 0),
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOut,
+            child: AnimatedOpacity(
+              opacity: enabled ? 1 : 0.4,
+              duration: const Duration(milliseconds: 200),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOut,
+                decoration: BoxDecoration(color: gradient == null ? bg : null, gradient: gradient, borderRadius: radius, border: Border.all(color: borderColor), boxShadow: shadow),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    borderRadius: radius,
+                    onTap: w.onPressed,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: height, minWidth: small ? 30 : 44),
+                      child: Padding(padding: EdgeInsets.symmetric(horizontal: iconOnly ? 6 : (small ? 9 : 12)), child: Center(widthFactor: 1, child: child)),
+                    ),
                   ),
                 ),
               ),
@@ -196,7 +276,8 @@ class _CButtonState extends State<CButton> {
         ),
       ),
     );
-    return w.tooltip == null ? button : Tooltip(message: w.tooltip!, child: button);
+    final tip = iconOnly ? [w.label, ?w.tooltip].where((x) => x.isNotEmpty).join(' · ') : w.tooltip;
+    return tip == null || tip.isEmpty ? button : Tooltip(message: tip, child: button);
   }
 }
 
@@ -215,11 +296,12 @@ class Annunciator extends StatefulWidget {
 }
 
 class _AnnunciatorState extends State<Annunciator> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+  late final AnimationController _a;
 
   @override
   void initState() {
     super.initState();
+    _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
     if (widget.blink) _a.repeat(reverse: true);
   }
 
@@ -256,7 +338,7 @@ class _AnnunciatorState extends State<Annunciator> with SingleTickerProviderStat
           decoration: BoxDecoration(
             border: c.apple ? null : Border.all(color: widget.dim ? c.line : col),
             borderRadius: BorderRadius.circular(c.apple ? 20 : 6),
-            color: widget.dim ? (c.apple ? c.bezel : null) : col.withValues(alpha: (c.apple ? 0.14 : 0.08) * glow),
+            color: widget.dim ? (c.apple ? c.chip : null) : col.withValues(alpha: (c.apple ? 0.14 : 0.08) * glow),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Container(
@@ -381,4 +463,121 @@ class _RingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RingPainter old) => old.fraction != fraction || old.color != color || old.track != track;
+}
+
+/// The small toolbar button used across the new panels (Bible toolbar, chips, mini buttons).
+/// Quiet on the bezel; under the mouse it lifts and brightens; pressed it dips; when [selected]
+/// it fills with a soft gradient of [color] (the brand colour, or orange for live actions) and glows.
+class SoftChip extends StatefulWidget {
+  const SoftChip({
+    super.key,
+    this.icon,
+    this.label,
+    this.selected = false,
+    this.color,
+    this.onTap,
+    this.tooltip,
+    this.height = 28,
+    this.iconSize = 15,
+    this.fontSize = 12,
+    this.padding,
+  });
+
+  final IconData? icon;
+  final String? label;
+  final bool selected;
+  final Color? color;
+  final VoidCallback? onTap;
+  final String? tooltip;
+  final double height;
+  final double iconSize;
+  final double fontSize;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  State<SoftChip> createState() => _SoftChipState();
+}
+
+class _SoftChipState extends State<SoftChip> {
+  bool _hover = false;
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final w = widget;
+    final enabled = w.onTap != null;
+    final tint = w.color ?? k.brand;
+    final on = w.selected;
+    final lift = enabled && _hover && !_down;
+    final onTint = tint.computeLuminance() > 0.45 ? const Color(0xFF111111) : Colors.white;
+    final fg = !enabled ? k.muted.withValues(alpha: 0.5) : (on ? onTint : (lift ? k.text : k.text.withValues(alpha: 0.88)));
+    final r = BorderRadius.circular(k.apple ? 8 : 7);
+    final hasLabel = w.label != null && w.label!.isNotEmpty;
+
+    final box = AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      height: w.height,
+      constraints: BoxConstraints(minWidth: w.height + 2),
+      padding: w.padding ?? EdgeInsets.symmetric(horizontal: hasLabel ? 10 : 6),
+      decoration: BoxDecoration(
+        borderRadius: r,
+        color: on ? null : (lift ? Color.lerp(k.chip, k.text, k.isDark ? 0.08 : 0.05) : k.chip),
+        gradient: on
+            ? LinearGradient(
+                colors: [Color.lerp(tint, Colors.white, lift ? 0.18 : 0.10)!, Color.lerp(tint, Colors.black, 0.08)!],
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+              )
+            : null,
+        border: Border.all(color: on ? Colors.white.withValues(alpha: k.isDark ? 0.12 : 0.2) : (lift ? k.muted.withValues(alpha: 0.5) : k.edge)),
+        boxShadow: [
+          if (on && enabled) BoxShadow(color: tint.withValues(alpha: lift ? 0.45 : 0.28), blurRadius: lift ? 14 : 8, offset: const Offset(0, 2)),
+          if (!on && lift) BoxShadow(color: Colors.black.withValues(alpha: k.isDark ? 0.3 : 0.08), blurRadius: 8, offset: const Offset(0, 2)),
+        ],
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+        if (w.icon != null)
+          AnimatedScale(
+            scale: lift ? 1.12 : 1,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutBack,
+            child: Icon(w.icon, size: w.iconSize, color: fg),
+          ),
+        if (w.icon != null && hasLabel) const SizedBox(width: 5),
+        if (hasLabel)
+          Flexible(
+            child: AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 160),
+              style: TextStyle(color: fg, fontSize: w.fontSize, fontWeight: FontWeight.w600, fontFamily: DefaultTextStyle.of(context).style.fontFamily),
+              child: Text(w.label!, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+      ]),
+    );
+
+    final chip = MouseRegion(
+      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() {
+        _hover = false;
+        _down = false;
+      }),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: enabled ? (_) => setState(() => _down = true) : null,
+        onTapUp: enabled ? (_) => setState(() => _down = false) : null,
+        onTapCancel: () => setState(() => _down = false),
+        onTap: w.onTap,
+        child: AnimatedScale(
+          scale: _down ? 0.93 : 1,
+          duration: const Duration(milliseconds: 110),
+          curve: Curves.easeOut,
+          child: AnimatedSlide(offset: Offset(0, lift ? -0.04 : 0), duration: const Duration(milliseconds: 160), curve: Curves.easeOut, child: box),
+        ),
+      ),
+    );
+    return w.tooltip == null ? chip : Tooltip(message: w.tooltip!, waitDuration: const Duration(milliseconds: 400), child: chip);
+  }
 }

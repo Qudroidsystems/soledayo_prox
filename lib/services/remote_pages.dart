@@ -2,8 +2,8 @@
 // Plain HTML + JavaScript so any phone, tablet, smart TV or OBS browser source can open them.
 
 /// Shared script: connects to the laptop and keeps reconnecting.
-const String _connectJs = r'''
-function connect(hello, onState, onAuth) {
+const String connectJs = r'''
+function connect(hello, onState, onAuth, onMsg) {
   let ws, timer, wantOpen = true;
   function open() {
     ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
@@ -12,6 +12,7 @@ function connect(hello, onState, onAuth) {
       const m = JSON.parse(e.data);
       if (m.type === 'state') onState(m);
       if (m.type === 'auth' && onAuth) { if (!onAuth(m)) wantOpen = false; }
+      if (m.type !== 'state' && m.type !== 'auth' && onMsg) onMsg(m);
     };
     ws.onclose = () => { setStatus(false); if (wantOpen) { clearTimeout(timer); timer = setTimeout(open, 1500); } };
   }
@@ -41,7 +42,7 @@ const String remotePageHtml = '''<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>SOLEDAYO ProX · Remote</title>
+<title>SoleXpro · Remote</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0A0E13;color:#E7EDF4;font-family:-apple-system,system-ui,Segoe UI,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
 .wrap{max-width:520px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:12px;min-height:100vh}
@@ -60,7 +61,7 @@ input{width:100%;min-height:52px;background:#18212C;color:#E7EDF4;border:1px sol
 .err{color:#FF6B5E;font-size:14px;min-height:20px}
 </style></head><body>
 <div class="wrap" id="login">
-  <div class="wm">SOLEDAYO PRO<b>X</b></div>
+  <div class="wm">Sole<b>X</b>pro</div>
   <div class="lbl" style="margin-top:20px">Phone remote</div>
   <label class="lbl" for="pin">PIN shown on the laptop</label>
   <input id="pin" inputmode="numeric" autocomplete="off" placeholder="4-digit PIN">
@@ -70,7 +71,7 @@ input{width:100%;min-height:52px;background:#18212C;color:#E7EDF4;border:1px sol
   <div class="err" id="err"></div>
 </div>
 <div class="wrap" id="app" hidden>
-  <div style="display:flex;align-items:center;gap:8px"><div class="wm" style="flex:1">SOLEDAYO PRO<b>X</b></div><span class="st" id="status">…</span></div>
+  <div style="display:flex;align-items:center;gap:8px"><div class="wm" style="flex:1">Sole<b>X</b>pro</div><span class="st" id="status">…</span></div>
   <div class="card" style="border-color:#FF6B5E">
     <div style="display:flex;margin-bottom:6px"><span class="lbl" style="flex:1;color:#FF6B5E" id="liveTitle">Live</span><span class="lbl" id="liveGroup"></span></div>
     <div class="screen" id="liveScreen"></div>
@@ -82,7 +83,7 @@ input{width:100%;min-height:52px;background:#18212C;color:#E7EDF4;border:1px sol
   <div class="g3" style="margin-top:auto"><button id="clear">Clear</button><button id="logo">Logo</button><button id="black">Black</button></div>
 </div>
 <script>
-$_connectJs
+$connectJs
 const \$ = (id) => document.getElementById(id);
 \$('pin').value = localStorage.getItem('prox_pin') || '';
 \$('who').value = localStorage.getItem('prox_name') || '';
@@ -107,7 +108,7 @@ function render(s) {
   \$('liveTitle').textContent = 'Live · ' + (l.itemTitle || '—');
   \$('liveGroup').textContent = l.group || '';
   \$('liveScreen').style.background = themeBg(l);
-  \$('liveScreen').innerHTML = l.black ? '' : l.logo ? '<span class="wm">SOLEDAYO PRO<b>X</b></span>' : l.clearText ? ''
+  \$('liveScreen').innerHTML = l.black ? '' : l.logo ? '<span class="wm">Sole<b>X</b>pro</span>' : l.clearText ? ''
     : l.media ? (l.mediaType === 'video' ? '▶ ' + esc(l.group) : '<img src="' + mediaUrl(l.media) + '" style="max-width:100%;max-height:100%">') : lines(l.text);
   \$('clear').className = l.clearText ? 'on' : ''; \$('logo').className = l.logo ? 'on' : ''; \$('black').className = l.black ? 'on' : '';
   \$('jump').innerHTML = (s.slides || []).map((x, i) => '<button data-i="' + i + '" class="' + (i === s.liveSlide ? 'on' : '') + '">' + esc(x.code) + '</button>').join('');
@@ -121,7 +122,7 @@ if (\$('pin').value) \$('go').click();
 /// Stage display for a TV at the pulpit or for the band: this slide, the next one, the clock and messages.
 const String stagePageHtml = '''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SOLEDAYO ProX · Stage</title>
+<title>SoleXpro · Stage</title>
 <style>
 html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-system,system-ui,Segoe UI,Roboto,sans-serif;overflow:hidden}
 .g{height:100vh;box-sizing:border-box;padding:2vh 2vw;display:grid;grid-template-columns:2fr 1fr;grid-template-rows:1fr auto auto;gap:1.6vh 1.4vw}
@@ -139,7 +140,7 @@ html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-sys
 </div>
 <span class="st" id="status"></span>
 <script>
-$_connectJs
+$connectJs
 const \$ = (id) => document.getElementById(id);
 let cur = {};
 function tick() {
@@ -165,7 +166,7 @@ connect({role: 'stage', name: 'Browser stage display'}, (s) => {
 /// The main output in a browser (smart TV or an OBS browser source): background, pictures, videos and themed words.
 const String outputPageHtml = '''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SOLEDAYO ProX · Output</title>
+<title>SoleXpro · Output</title>
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Poppins,-apple-system,system-ui,sans-serif}
 .layer{position:fixed;inset:0;width:100%;height:100%}
@@ -185,7 +186,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Poppi
 <video id="fvid" class="layer" playsinline hidden></video>
 <div id="t"><div id="tx"></div></div><div id="f"></div><span id="status"></span>
 <script>
-$_connectJs
+$connectJs
 const \$ = (id) => document.getElementById(id);
 function setMedia(img, vid, rel, type, opts) {
   if (!rel) { img.hidden = true; vid.hidden = true; vid.pause(); img.removeAttribute('src'); vid.dataset.src = ''; return; }
@@ -220,7 +221,7 @@ function draw(s) {
   setMedia(\$('fimg'), \$('fvid'), fg, l.mediaType, {playing: l.videoPlaying, anchor: l.videoAnchorMs, pos: l.videoPosMs, loop: l.videoLoop,
     volume: l.videoVolume, start: l.videoStartMs, end: l.videoEndMs, len: l.videoLengthMs});
   const box = \$('t'), tx = \$('tx'), f = \$('f');
-  if (l.logo && !l.black) { box.style.opacity = 1; box.style.alignItems = 'center'; box.style.justifyContent = 'center'; tx.style.background = 'none'; tx.innerHTML = '<div class="wm">SOLEDAYO PRO<b>X</b></div>'; f.textContent = ''; return; }
+  if (l.logo && !l.black) { box.style.opacity = 1; box.style.alignItems = 'center'; box.style.justifyContent = 'center'; tx.style.background = 'none'; tx.innerHTML = '<div class="wm">Sole<b>X</b>pro</div>'; f.textContent = ''; return; }
   box.style.opacity = showWords ? 1 : 0;
   const align = t.align || 'center', lower = align === 'lowerThird';
   box.style.alignItems = align === 'left' ? 'flex-start' : 'center';
@@ -249,7 +250,7 @@ setInterval(() => { if (last) draw(last); }, 3000); // keep videos in step
 /// (1920×1080) on top of the camera. Shows the words of the live slide in a band near the bottom.
 const String lowerThirdPageHtml = '''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SOLEDAYO ProX · Lower third</title>
+<title>SoleXpro · Lower third</title>
 <style>
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:Poppins,-apple-system,system-ui,sans-serif}
 #wrap{position:fixed;left:5vw;right:5vw;bottom:6vh;display:flex;flex-direction:column;align-items:flex-start;gap:1vh;transition:opacity .35s,transform .35s;opacity:0;transform:translateY(2vh)}
@@ -261,17 +262,30 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
 </style></head><body>
 <div id="wrap"><div id="tag"></div><div id="band"></div></div><div id="timer"></div><span id="status"></span>
 <script>
-$_connectJs
+$connectJs
 const \$ = (id) => document.getElementById(id);
 const showTimer = new URLSearchParams(location.search).has('timer');
 let cur = {};
 setInterval(() => { const l = cur; if (!showTimer || !l.timerSource) { \$('timer').style.display = 'none'; return; }
   const left = timerLeft(l); \$('timer').style.display = 'block'; \$('timer').textContent = fmtLeft(left); \$('timer').style.color = timerColor(l, left); }, 250);
-connect({role: 'viewer', name: 'Livestream lower third'}, (s) => {
+let lastState = null, lastCap = {};
+const LOOKS = {gold: ['rgba(10,14,19,.84)', '#fff', '#FFB020', '#111'], brand: ['linear-gradient(90deg,rgba(91,103,232,.9),rgba(138,150,255,.9))', '#fff', 'linear-gradient(90deg,#F0610F,#FF8A3D)', '#fff'],
+  light: ['linear-gradient(90deg,rgba(255,255,255,.95),rgba(238,241,255,.95))', '#141A2E', 'linear-gradient(90deg,#4B57D6,#8A96FF)', '#fff'], sunset: ['linear-gradient(90deg,rgba(42,11,58,.9),rgba(90,20,38,.9))', '#fff', 'linear-gradient(90deg,#FF8A3D,#FFB15C)', '#111']};
+function drawLower(s) {
+  lastState = s; if (s.cap) lastCap = s.cap;
   const l = s.live || {}; cur = l;
+  const st = s.stream || {};
+  const look = LOOKS[st.look] || LOOKS.gold, size = st.size || 1;
+  \$('band').style.background = look[0]; \$('band').style.color = look[1]; \$('tag').style.background = look[2]; \$('tag').style.color = look[3];
+  \$('band').style.fontSize = (3.9 * size) + 'vh'; \$('tag').style.fontSize = (2.4 * size) + 'vh';
+  \$('wrap').style.alignItems = st.align === 'center' ? 'center' : 'flex-start'; \$('band').style.textAlign = st.align === 'center' ? 'center' : 'left';
   // Parallel Bible versions: only the main one fits on a livestream band.
-  const words = (l.text || '').replace(/\\u2060/g, '').split('\\n⸻\\n')[0].trim();
-  const on = words && !l.black && !l.logo && !l.clearText;
+  let words = (l.text || '').replace(/\\u2060/g, '').split('\\n⸻\\n')[0].trim();
+  if ((l.kind === 'song' && st.songs === false) || (l.kind === 'scripture' && st.scripture === false)) words = '';
+  let on = words && !l.black && !l.logo && !l.clearText;
+  if (!on && st.captions && !l.black && (lastCap.text || '').trim()) {
+    \$('wrap').className = 'on'; \$('band').textContent = lastCap.text; \$('tag').style.display = 'none'; return;
+  }
   \$('wrap').className = on ? 'on' : '';
   if (!on) return;
   // Two long lines at most on a livestream: join the slide's lines in pairs.
@@ -280,5 +294,6 @@ connect({role: 'viewer', name: 'Livestream lower third'}, (s) => {
   \$('band').textContent = pairs.join('\\n');
   \$('tag').textContent = l.kind === 'scripture' ? (l.footer || l.group || '') : (l.itemTitle || '');
   \$('tag').style.display = \$('tag').textContent ? 'block' : 'none';
-});
+}
+connect({role: 'viewer', name: 'Livestream lower third'}, drawLower, null, (m) => { if (m.type === 'cap') { lastCap = m; if (lastState) drawLower(lastState); } });
 </script></body></html>''';

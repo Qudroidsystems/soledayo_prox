@@ -4,11 +4,11 @@ import 'package:soledayo_prox/core/config.dart';
 
 void main() {
   test('app identity', () {
-    expect(AppConfig.appName, 'SOLEDAYO ProX');
+    expect(AppConfig.appName, 'SoleXpro');
     expect(AppConfig.port, isNot(4545)); // does not clash with SOLEDAYO X
   });
 
-  test('all four themes build', () {
+  test('every theme builds', () {
     for (final name in Cockpit.themeNames.keys) {
       final theme = Cockpit.themeNamed(name);
       expect(theme.extension<Cockpit>(), isNotNull);

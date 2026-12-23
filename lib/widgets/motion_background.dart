@@ -1,6 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+
+import '../data/motion_templates.dart';
+import 'motion_template_view.dart';
 
 /// Built-in moving backgrounds for worship, drawn live by the graphics card (no video files needed):
 /// soft light, particles, rays, bokeh, aurora, stars, waves and embers. Slow and calm, so the words
@@ -17,7 +21,29 @@ class MotionBackgrounds {
     'Starfield',
     'Ocean waves',
     'Embers',
+    // From the motion templates (index 8 on): the same moving backgrounds, without the words.
+    'Celebration confetti',
+    'Glory rays',
+    'Rising gold',
+    'Halo rings',
+    'Night sky',
+    'Flowing lines',
+    'Soft glow',
+    'Crimson rays',
   ];
+
+  /// Index 8 on: a motion template's background (its style and colours).
+  static const templateStyles = [
+    (MotionStyle.confetti, 6),
+    (MotionStyle.rays, 2),
+    (MotionStyle.particles, 0),
+    (MotionStyle.rings, 1),
+    (MotionStyle.stars, 5),
+    (MotionStyle.waves, 1),
+    (MotionStyle.glow, 3),
+    (MotionStyle.rays, 4),
+  ];
+  static const firstTemplate = 8;
 
   /// "motion:3" → 3, anything else → null.
   static int? indexOf(String bg) => bg.startsWith('motion:') ? int.tryParse(bg.substring(7)) : null;
@@ -42,11 +68,12 @@ class MotionBackground extends StatefulWidget {
 
 class _MotionBackgroundState extends State<MotionBackground> with SingleTickerProviderStateMixin {
   // One slow loop of two minutes; every style is drawn from this one clock.
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 120));
+  late final AnimationController _c;
 
   @override
   void initState() {
     super.initState();
+    _c = AnimationController(vsync: this, duration: const Duration(seconds: 120));
     if (widget.still) {
       _c.value = 0.137;
     } else {
@@ -61,12 +88,19 @@ class _MotionBackgroundState extends State<MotionBackground> with SingleTickerPr
   }
 
   @override
-  Widget build(BuildContext context) => RepaintBoundary(
-        child: CustomPaint(
-          painter: _MotionPainter(widget.index.clamp(0, MotionBackgrounds.names.length - 1), _c),
-          child: const SizedBox.expand(),
-        ),
-      );
+  Widget build(BuildContext context) {
+    final i = widget.index.clamp(0, MotionBackgrounds.names.length - 1);
+    if (i >= MotionBackgrounds.firstTemplate) {
+      final (style, palette) = MotionBackgrounds.templateStyles[i - MotionBackgrounds.firstTemplate];
+      return RepaintBoundary(child: _TemplateBackground(style: style, palette: MotionPalette.at(palette), still: widget.still));
+    }
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: _MotionPainter(i, _c),
+        child: const SizedBox.expand(),
+      ),
+    );
+  }
 }
 
 class _MotionPainter extends CustomPainter {
@@ -199,4 +233,36 @@ class _MotionPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_MotionPainter old) => old.style != style;
+}
+
+/// A motion template's background on its own (behind songs and scripture), on a clock that never jumps.
+class _TemplateBackground extends StatefulWidget {
+  const _TemplateBackground({required this.style, required this.palette, required this.still});
+
+  final MotionStyle style;
+  final MotionPalette palette;
+  final bool still;
+
+  @override
+  State<_TemplateBackground> createState() => _TemplateBackgroundState();
+}
+
+class _TemplateBackgroundState extends State<_TemplateBackground> with SingleTickerProviderStateMixin {
+  Ticker? _ticker;
+  double _t = 30;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.still) _ticker = createTicker((e) => setState(() => _t = 30 + e.inMicroseconds / 1e6))..start();
+  }
+
+  @override
+  void dispose() {
+    _ticker?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(painter: MotionStylePainter(widget.style, widget.palette, _t), child: const SizedBox.expand());
 }

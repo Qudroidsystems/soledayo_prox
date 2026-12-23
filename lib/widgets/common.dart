@@ -130,7 +130,7 @@ void showSnack(BuildContext context, String message, {bool error = false}) {
     ..showSnackBar(SnackBar(
       content: Text(message),
       behavior: SnackBarBehavior.floating,
-      backgroundColor: error ? AppTheme.danger : null,
+      backgroundColor: error ? const Color(0xFF3A3A3A) : null,
     ));
 }
 
@@ -199,7 +199,7 @@ class InfoBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    final c = color ?? AppTheme.info;
+    final c = color ?? t.colorScheme.onSurface;
     return Container(
       margin: margin,
       padding: const EdgeInsets.all(12),
@@ -248,7 +248,7 @@ Future<bool> confirm(BuildContext context, String title, String message, {String
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(no)),
         FilledButton(
-          style: danger ? FilledButton.styleFrom(backgroundColor: AppTheme.danger) : null,
+          style: danger ? FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.onSurface, foregroundColor: Theme.of(context).colorScheme.surface) : null,
           onPressed: () => Navigator.pop(ctx, true),
           child: Text(yes),
         ),

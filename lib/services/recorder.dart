@@ -3,16 +3,20 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:get/get.dart';
+import 'package:screen_retriever/screen_retriever.dart';
 
+import '../core/os_open.dart';
 import '../core/storage.dart';
 import 'output_service.dart';
 
 /// Records the live output (the screen the main output window is on) to a video file in
-/// Movies › SOLEDAYO ProX, with sound from the computer's sound input (the mixer feed).
+/// Movies › SoleXpro (Windows: Videos › SoleXpro), with sound from the computer's sound input (the mixer feed).
 ///
-/// Uses ffmpeg when it is installed (Homebrew: `brew install ffmpeg`), which gives an MP4 with sound;
+/// Mac: ffmpeg when it is installed (Homebrew: `brew install ffmpeg`), which gives an MP4 with sound;
 /// otherwise macOS's own `screencapture`, which gives a MOV. Either way macOS asks once for
 /// Screen Recording permission (System Settings › Privacy & Security › Screen Recording).
+/// Windows: ffmpeg (`winget install ffmpeg`, or unzipped to C:\ffmpeg), recording that screen with gdigrab
+/// and the sound input with DirectShow.
 class Recorder extends GetxService {
   static Recorder get to => Get.find();
 
@@ -40,16 +44,22 @@ class Recorder extends GetxService {
   }
 
   static Future<String?> ffmpegPath() async {
-    for (final p in ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg', r'C:\ffmpeg\bin\ffmpeg.exe']) {
-      if (await File(p).exists()) return p;
-    }
-    return null;
+    return OsOpen.findTool('ffmpeg');
   }
 
   /// Reads ffmpeg's list of capture devices: "[1] Capture screen 0" (video) and "[0] MacBook Microphone" (audio).
   Future<void> refreshDevices() async {
     final ff = await ffmpegPath();
-    if (ff == null || !Platform.isMacOS) return;
+    if (ff == null) return;
+    if (Platform.isWindows) {
+      try {
+        final r = await Process.run(ff, ['-hide_banner', '-list_devices', 'true', '-f', 'dshow', '-i', 'dummy']);
+        final names = parseDshowAudio('${r.stderr}');
+        audioInputs.assignAll([for (var i = 0; i < names.length; i++) (i, names[i])]);
+      } catch (_) {}
+      return;
+    }
+    if (!Platform.isMacOS) return;
     try {
       final r = await Process.run(ff, ['-hide_banner', '-f', 'avfoundation', '-list_devices', 'true', '-i', '']);
       final parsed = parseDevices('${r.stderr}');
@@ -79,6 +89,25 @@ class Recorder extends GetxService {
     return (screens, audio);
   }
 
+  /// Sound inputs from ffmpeg's DirectShow list (Windows). Newer ffmpeg: `"Microphone (USB)" (audio)`;
+  /// older: the quoted names under "DirectShow audio devices".
+  static List<String> parseDshowAudio(String text) {
+    final out = <String>[];
+    var inAudio = false;
+    for (final l in const LineSplitter().convert(text)) {
+      if (l.contains('DirectShow audio devices')) inAudio = true;
+      if (l.contains('DirectShow video devices')) inAudio = false;
+      if (l.contains('Alternative name')) continue;
+      final m = RegExp(r'"([^"]+)"(\s*\((audio|video|none)\))?').firstMatch(l);
+      if (m == null) continue;
+      final kind = m.group(3);
+      if (kind == 'audio' || (kind == null && inAudio)) {
+        if (!out.contains(m.group(1)!)) out.add(m.group(1)!);
+      }
+    }
+    return out;
+  }
+
   /// Which screen to record: the one the main output is on (counted the way macOS lists them,
   /// main screen first), or the main screen.
   int _screenNumber() {
@@ -96,7 +125,8 @@ class Recorder extends GetxService {
 
   Future<Directory> _folder() async {
     final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? '.';
-    final d = Directory('$home/Movies/SOLEDAYO ProX');
+    final sep = Platform.pathSeparator;
+    final d = Directory(Platform.isWindows ? '$home${sep}Videos${sep}SoleXpro' : '$home/Movies/SoleXpro');
     await d.create(recursive: true);
     return d;
   }
@@ -106,8 +136,9 @@ class Recorder extends GetxService {
   Future<void> record() async {
     if (recording.value) return;
     error.value = '';
+    if (Platform.isWindows) return _recordWindows();
     if (!Platform.isMacOS) {
-      error.value = 'Recording works on macOS for now.';
+      error.value = 'Recording works on Mac and Windows.';
       return;
     }
     final ff = await ffmpegPath();
@@ -134,6 +165,62 @@ class Recorder extends GetxService {
         file.value = '${dir.path}/${fileName(DateTime.now(), 'mov')}';
         _p = await Process.start('/usr/sbin/screencapture', ['-v', '-C', '-D', '${n + 1}', if (withAudio.value) '-g', file.value]);
       }
+      final p = _p!;
+      p.stderr.transform(utf8.decoder).listen((e) {
+        if (e.trim().isNotEmpty) error.value = e.trim();
+      }, onError: (_) {});
+      p.stdout.drain<void>().ignore();
+      unawaited(p.exitCode.then((_) {
+        if (identical(_p, p)) _ended();
+      }));
+      recording.value = true;
+      seconds.value = 0;
+      _tick = Timer.periodic(const Duration(seconds: 1), (_) => seconds.value++);
+    } catch (e) {
+      error.value = 'Could not start recording: $e';
+      _ended();
+    }
+  }
+
+  /// Windows: ffmpeg records the output's screen (gdigrab) and the chosen sound input (DirectShow).
+  Future<void> _recordWindows() async {
+    final ff = await ffmpegPath();
+    if (ff == null) {
+      error.value = 'Recording on Windows needs ffmpeg: run "winget install ffmpeg" in a terminal, or unzip it to C:\\ffmpeg.';
+      return;
+    }
+    _ffmpeg = true;
+    if (audioInputs.isEmpty) await refreshDevices();
+    final dir = await _folder();
+    // Where the output's screen is on the desktop (in pixels).
+    var grab = <String>['-i', 'desktop'];
+    try {
+      final out = Get.isRegistered<OutputService>() ? OutputService.to : null;
+      final id = out?.channel(OutputKind.main).screenId.value ?? out?.defaultScreen(OutputKind.main)?.id;
+      final all = await screenRetriever.getAllDisplays();
+      final d = all.firstWhereOrNull((x) => x.id == id);
+      final pos = d?.visiblePosition;
+      if (d != null && pos != null) {
+        final scale = (d.scaleFactor ?? 1).toDouble();
+        int px(double v) => (v * scale).round() ~/ 2 * 2;
+        grab = ['-offset_x', '${px(pos.dx)}', '-offset_y', '${px(pos.dy)}', '-video_size', '${px(d.size.width)}x${px(d.size.height)}', '-i', 'desktop'];
+      }
+    } catch (_) {}
+    final audio = withAudio.value && audioInputs.isNotEmpty
+        ? audioInputs.firstWhere((a) => a.$1 == audioInput.value, orElse: () => audioInputs.first).$2
+        : '';
+    file.value = '${dir.path}${Platform.pathSeparator}${fileName(DateTime.now(), 'mp4')}';
+    try {
+      _p = await Process.start(ff, [
+        '-hide_banner', '-loglevel', 'error',
+        '-f', 'gdigrab', '-framerate', '30', '-draw_mouse', '0', ...grab,
+        if (audio.isNotEmpty) ...['-f', 'dshow', '-i', 'audio=$audio'],
+        '-vf', 'scale=1920:-2',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p',
+        if (audio.isNotEmpty) ...['-c:a', 'aac', '-b:a', '192k'],
+        '-movflags', '+faststart',
+        file.value,
+      ]);
       final p = _p!;
       p.stderr.transform(utf8.decoder).listen((e) {
         if (e.trim().isNotEmpty) error.value = e.trim();
@@ -181,9 +268,9 @@ class Recorder extends GetxService {
   Future<void> reveal() async {
     final dir = await _folder();
     if (file.value.isNotEmpty && await File(file.value).exists()) {
-      await Process.run('open', ['-R', file.value]);
+      await OsOpen.revealFile(file.value);
     } else {
-      await Process.run('open', [dir.path]);
+      await OsOpen.open(dir.path);
     }
   }
 

@@ -3,9 +3,11 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  desktop_drop
   media_kit_libs_linux
   media_kit_video
   printing
+  record_linux
   screen_retriever_linux
   window_manager
 )

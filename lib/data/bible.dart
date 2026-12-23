@@ -123,6 +123,19 @@ class BibleRef {
     return '$bookName $chapter:$from–$to';
   }
 
+  /// Space after a chapter number adds the colon, so the verse can be typed next:
+  /// "john 3" → "John 3:", "1 cor 13" → "1 Corinthians 13:", "ps 23" → "Psalms 23:".
+  /// null when [typed] is not a book followed by a chapter (it already has a verse, or is a word search).
+  static String? withColon(String typed) {
+    final m = RegExp(r'^\s*([1-3]?\s*[A-Za-z][A-Za-z. ]*?)\s*(\d+)\s*$').firstMatch(typed);
+    if (m == null) return null;
+    final book = BibleBooks.find(m.group(1)!.trim());
+    if (book < 0) return null;
+    final chapter = int.parse(m.group(2)!);
+    if (chapter < 1) return null;
+    return '${BibleBooks.names[book]} $chapter:';
+  }
+
   /// Reads what the operator types: "John 3:16", "Jn 3 16-17", "1 Cor 13:4-7", "Ps 23", "psalm 23.1".
   static BibleRef? parse(String input) {
     final m = RegExp(r'^\s*([1-3]?\s*[A-Za-z][A-Za-z. ]*?)\s*(\d+)(?:\s*[:. ]\s*(\d+)(?:\s*[-–—]\s*(\d+))?)?\s*$').firstMatch(input);
@@ -235,18 +248,7 @@ class Bible {
   /// Verses whose words contain [phrase] (already [plain]), first [limit].
   List<BibleRef> findPhrase(String phrase, {int limit = 3}) {
     if (phrase.split(' ').length < 4) return const [];
-    if (_plain == null) {
-      final list = <String>[];
-      for (var b = 0; b < _books.length; b++) {
-        for (var c = 0; c < _books[b].length; c++) {
-          for (var v = 0; v < _books[b][c].length; v++) {
-            list.add(plain(_books[b][c][v]));
-            _plainRefs.add((b, c + 1, v + 1));
-          }
-        }
-      }
-      _plain = list;
-    }
+    _plainVerses();
     final out = <BibleRef>[];
     final all = _plain!;
     for (var i = 0; i < all.length; i++) {
@@ -259,7 +261,51 @@ class Bible {
     return out;
   }
 
+  /// For each of [grams] (plain lower-case words), up to [cap] verses that contain it, in one pass.
+  Map<String, List<BibleRef>> phraseHits(List<String> grams, {int cap = 6}) {
+    _plainVerses();
+    final out = {for (final g in grams) g: <BibleRef>[]};
+    final all = _plain!;
+    for (var i = 0; i < all.length; i++) {
+      final t = all[i];
+      for (final g in grams) {
+        final list = out[g]!;
+        if (list.length < cap && t.contains(g)) {
+          final (b, c, v) = _plainRefs[i];
+          list.add(BibleRef(book: b, chapter: c, from: v));
+        }
+      }
+    }
+    return out;
+  }
+
+  void _plainVerses() {
+    if (_plain == null) {
+      final list = <String>[];
+      for (var b = 0; b < _books.length; b++) {
+        for (var c = 0; c < _books[b].length; c++) {
+          for (var v = 0; v < _books[b][c].length; v++) {
+            list.add(plain(_books[b][c][v]));
+            _plainRefs.add((b, c + 1, v + 1));
+          }
+        }
+      }
+      _plain = list;
+    }
+  }
+
   /// Verses containing every word of [query] ("love neighbour"), first [limit] in Bible order.
+  /// Every verse in order: (book index, chapter, verse, text).
+  Iterable<(int, int, int, String)> get allVerses sync* {
+    for (var b = 0; b < _books.length; b++) {
+      for (var c = 0; c < _books[b].length; c++) {
+        for (var v = 0; v < _books[b][c].length; v++) {
+          yield (b, c + 1, v + 1, _books[b][c][v]);
+        }
+      }
+    }
+  }
+
   List<VerseHit> search(String query, {int limit = 60}) {
     final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.length > 1).toList();
     if (words.isEmpty) return const [];

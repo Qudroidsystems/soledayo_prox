@@ -1,3 +1,4 @@
+import 'word_study.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -85,7 +86,7 @@ class _StageViewState extends State<StageView> {
     final g = widget.layout;
     final cleared = l.clearText || l.black || l.logo;
     final videoLeft = l.isVideo && l.videoLengthMs > 0 ? '  ·  ${formatCountdown(l.videoLengthMs - l.videoElapsedMs())} left' : '';
-    final nowText = l.text.isNotEmpty ? l.text : (l.hasMedia ? '[${l.isVideo ? 'Video' : 'Picture'}: ${l.group}]$videoLeft' : '');
+    final nowText = l.text.isNotEmpty ? WordStudy.plain(l.text) : (l.hasMedia ? '[${l.isVideo ? 'Video' : 'Picture'}: ${l.group}]$videoLeft' : '');
     final big = g.arrangement == 'lyrics' || g.arrangement == 'minimal';
 
     Widget now() => _box(
@@ -97,7 +98,7 @@ class _StageViewState extends State<StageView> {
     Widget next() => _box(
           label: 'Next${g.showGroup && l.nextGroup.isNotEmpty ? ' · ${l.nextGroup}' : ''}',
           color: cyan,
-          child: _fit(l.nextText, (g.arrangement == 'band' ? 56 : 40) * g.nextSize, const Color(0xFFB8C4D0), w: FontWeight.w500),
+          child: _fit(WordStudy.plain(l.nextText), (g.arrangement == 'band' ? 56 : 40) * g.nextSize, const Color(0xFFB8C4D0), w: FontWeight.w500),
         );
 
     Widget clock({double size = 150}) {
@@ -255,12 +256,13 @@ class _MessageBar extends StatefulWidget {
 }
 
 class _MessageBarState extends State<_MessageBar> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
+  late final AnimationController _c;
   int _flashes = 0;
 
   @override
   void initState() {
     super.initState();
+    _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
     _c.addStatusListener((s) {
       if (s == AnimationStatus.completed) {
         _c.reverse();

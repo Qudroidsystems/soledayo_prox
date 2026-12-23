@@ -3,9 +3,10 @@ import 'dart:io';
 
 import 'package:media_kit/media_kit.dart';
 
+import '../core/os_open.dart';
 import 'media_store.dart';
 
-/// What ProX knows about one video: its length and the part to play (trimmed start / end).
+/// What SoleXpro knows about one video: its length and the part to play (trimmed start / end).
 class VideoMeta {
   const VideoMeta({this.durationMs = 0, this.inMs = 0, this.outMs = 0});
 
@@ -76,10 +77,7 @@ class VideoTools {
   }
 
   static Future<String?> _ffmpeg() async {
-    for (final p in ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg', r'C:\ffmpeg\bin\ffmpeg.exe']) {
-      if (await File(p).exists()) return p;
-    }
-    return null;
+    return OsOpen.findTool('ffmpeg');
   }
 
   /// The length of a video file in milliseconds (0 if it cannot be read).

@@ -2,10 +2,15 @@ import 'dart:convert';
 
 /// One part of a song: "Verse 1", "Chorus", "Bridge"…
 class SongSection {
-  const SongSection({required this.label, required this.text});
+  const SongSection({required this.label, required this.text, this.translation = ''});
 
   final String label;
   final String text;
+
+  /// The same section in a second language, line for line (shown instead of or under [text]).
+  final String translation;
+
+  List<String> get translationLines => translation.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
 
   List<String> get lines => text.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
 
@@ -23,8 +28,9 @@ class SongSection {
     return l.isEmpty ? '?' : l[0].toUpperCase() + digits;
   }
 
-  Map<String, dynamic> toJson() => {'label': label, 'text': text};
-  factory SongSection.fromJson(Map<String, dynamic> j) => SongSection(label: j['label'] as String? ?? '', text: j['text'] as String? ?? '');
+  Map<String, dynamic> toJson() => {'label': label, 'text': text, if (translation.trim().isNotEmpty) 't': translation};
+  factory SongSection.fromJson(Map<String, dynamic> j) =>
+      SongSection(label: j['label'] as String? ?? '', text: j['text'] as String? ?? '', translation: j['t'] as String? ?? '');
 }
 
 /// A song in the library.
@@ -37,6 +43,7 @@ class Song {
     this.copyright = '',
     this.sections = const [],
     this.arrangement = const [],
+    this.meta = const {},
   });
 
   final int? id;
@@ -49,7 +56,68 @@ class Song {
   /// Section labels in the order they are sung. Empty = the default order (chorus after each verse).
   final List<String> arrangement;
 
-  Song copyWith({int? id, String? title, String? author, String? year, String? copyright, List<SongSection>? sections, List<String>? arrangement}) => Song(
+  /// For the band and song reports: 'key' ("G"), 'bpm', 'ccli' (the CCLI song number), 'chords'
+  /// (section label → the section's lines with chords in [brackets], ChordPro style).
+  final Map<String, dynamic> meta;
+
+  String get key => '${meta['key'] ?? ''}';
+  String get bpm => '${meta['bpm'] ?? ''}';
+  /// The CCLI song number: set on the song, or read from its copyright line ("CCLI Song #1234567").
+  String get ccli {
+    final m = '${meta['ccli'] ?? ''}'.trim();
+    if (m.isNotEmpty) return m;
+    return RegExp(r'CCLI\s*(?:Song)?\s*#?\s*(\d{3,})', caseSensitive: false).firstMatch(copyright)?.group(1) ?? '';
+  }
+
+  /// Chord charts by section label.
+  Map<String, String> get chords => {for (final e in ((meta['chords'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'};
+
+  /// Chord charts as typed in the editor: [Verse 1] headings, then lines with chords in brackets.
+  String get chordsText => chords.entries.map((e) => '[${e.key}]\n${e.value.trim()}').join('\n\n');
+
+  static final _chordHeading =
+      RegExp(r'^\s*\[\s*((?:verse|chorus|refrain|bridge|pre-?chorus|tag|ending|intro|outro|interlude|instrumental)[^\]]*)\]\s*$', caseSensitive: false);
+
+  /// Reads chord charts typed in the editor. Only part names count as headings, so "[G]" stays a chord.
+  static Map<String, String> parseChords(String raw) {
+    final out = <String, String>{};
+    String? label;
+    final buf = <String>[];
+    void flush() {
+      final t = buf.join('\n').trim();
+      if (label != null && t.isNotEmpty) out[label!] = t;
+      buf.clear();
+    }
+
+    for (final line in raw.replaceAll('\r\n', '\n').split('\n')) {
+      final m = _chordHeading.firstMatch(line);
+      if (m != null) {
+        flush();
+        label = m.group(1)!.trim();
+        continue;
+      }
+      buf.add(line.trimRight());
+    }
+    flush();
+    return out;
+  }
+
+  /// The chord chart of [label] (lines with [C] chords), or '' when none.
+  String chordsFor(String label) => chords[label] ?? '';
+
+  Song withMeta(Map<String, dynamic> changes) {
+    final m = Map<String, dynamic>.of(meta);
+    changes.forEach((k, v) {
+      if (v == null || (v is String && v.trim().isEmpty) || (v is Map && v.isEmpty)) {
+        m.remove(k);
+      } else {
+        m[k] = v is String ? v.trim() : v;
+      }
+    });
+    return copyWith(meta: m);
+  }
+
+  Song copyWith({int? id, String? title, String? author, String? year, String? copyright, List<SongSection>? sections, List<String>? arrangement, Map<String, dynamic>? meta}) => Song(
         id: id ?? this.id,
         title: title ?? this.title,
         author: author ?? this.author,
@@ -57,6 +125,7 @@ class Song {
         copyright: copyright ?? this.copyright,
         sections: sections ?? this.sections,
         arrangement: arrangement ?? this.arrangement,
+        meta: meta ?? this.meta,
       );
 
   /// "John Newton · 1779"
@@ -153,20 +222,44 @@ class Song {
   }
 
   /// The slides for this song. A section longer than [maxLines] is split into even slides.
-  List<SlideData> slides({int maxLines = 4}) {
+  /// [language]: 'primary', 'translation' (the second language where a section has one) or
+  /// 'both' (the translation under each line block).
+  List<SlideData> slides({int maxLines = 4, String language = 'primary'}) {
     final list = <SlideData>[];
     final footer = [title, author, copyright].where((s) => s.trim().isNotEmpty).join(' · ');
+    maxLines = maxLines.clamp(1, 40);
     for (final s in ordered) {
-      final lines = s.lines;
+      final tr = s.translationLines;
+      final useTr = language == 'translation' && tr.isNotEmpty;
+      final lines = useTr ? tr : s.lines;
       if (lines.isEmpty) continue;
       final parts = (lines.length / maxLines).ceil();
       final per = (lines.length / parts).ceil();
       for (var i = 0; i < lines.length; i += per) {
         final end = (i + per).clamp(0, lines.length);
-        list.add(SlideData(group: s.label, text: lines.sublist(i, end).join('\n'), footer: footer));
+        var text = lines.sublist(i, end).join('\n');
+        if (language == 'both' && tr.isNotEmpty && i < tr.length) {
+          text = '$text\n${tr.sublist(i, end.clamp(0, tr.length)).join('\n')}';
+        }
+        list.add(SlideData(group: s.label, text: text, footer: footer));
       }
     }
     return list;
+  }
+
+  /// "Verse 1 (2/3)" when a section runs over several slides, else "Verse 1".
+  static String partLabel(List<SlideData> slides, int i) {
+    if (i < 0 || i >= slides.length) return '';
+    final g = slides[i].group;
+    var start = i, end = i;
+    while (start > 0 && slides[start - 1].group == g) {
+      start--;
+    }
+    while (end < slides.length - 1 && slides[end + 1].group == g) {
+      end++;
+    }
+    final n = end - start + 1;
+    return n <= 1 ? g : '$g (${i - start + 1}/$n)';
   }
 
   Map<String, Object?> toRow() => {
@@ -176,6 +269,7 @@ class Song {
         'copyright': copyright,
         'lyrics': jsonEncode(sections.map((s) => s.toJson()).toList()),
         'arrangement': jsonEncode(arrangement),
+        'meta': jsonEncode(meta),
         'updated_at': DateTime.now().millisecondsSinceEpoch,
       };
 
@@ -196,6 +290,13 @@ class Song {
       copyright: r['copyright'] as String? ?? '',
       sections: list(r['lyrics']).map((e) => SongSection.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
       arrangement: list(r['arrangement']).map((e) => e.toString()).toList(),
+      meta: () {
+        try {
+          return Map<String, dynamic>.from((jsonDecode(r['meta'] as String? ?? '{}') as Map?) ?? const {});
+        } catch (_) {
+          return <String, dynamic>{};
+        }
+      }(),
     );
   }
 }
@@ -232,7 +333,7 @@ class SlideData {
   /// A picture or video filling the screen (file name in the media folder, or "pres_…/page-001.png").
   final String media;
 
-  /// 'image' | 'video' | '' (words only).
+  /// 'image' | 'video' | 'web' (a web page; media is its address) | 'mtpl' (a motion template) | '' (words only).
   final String mediaType;
 
   bool get isVideo => mediaType == 'video';
@@ -312,6 +413,24 @@ class ScheduleItem {
         slides: [SlideData(group: name, text: '', media: file, mediaType: type)],
       );
 
+  /// A web page shown live (a giving page, a website): [url] may end in "#xpro-zoom=125".
+  factory ScheduleItem.web({required String name, required String url}) => ScheduleItem(
+        id: newId(),
+        kind: ScheduleKind.media,
+        title: name,
+        subtitle: 'Web page',
+        slides: [SlideData(group: name, text: '', media: url, mediaType: 'web')],
+      );
+
+  /// An animated screen ("Welcome to church", "Offering time"): [media] is a MotionSpec's "mtpl:…".
+  factory ScheduleItem.motion({required String name, required String media}) => ScheduleItem(
+        id: newId(),
+        kind: ScheduleKind.media,
+        title: name,
+        subtitle: 'Motion template',
+        slides: [SlideData(group: name, text: '', media: media, mediaType: 'mtpl')],
+      );
+
   /// An imported PowerPoint / PDF: one picture per page.
   factory ScheduleItem.presentation({required String name, required List<String> pages}) => ScheduleItem(
         id: newId(),
@@ -385,6 +504,16 @@ class LiveState {
     this.nameTitle = '',
     this.nameStyle = 'gold',
     this.stageLayout = const {},
+    this.screenMessage = '',
+    this.messageStyle = 'ticker',
+    this.messageColor = 'gold',
+    this.messageLabel = '',
+    this.messageSpeed = 2,
+    this.messageId = 0,
+    this.watermark = '',
+    this.readTo = -1,
+    this.readColor = 0,
+    this.marks = const [],
   });
 
   final String text;
@@ -434,7 +563,7 @@ class LiveState {
   }
 
   /// Countdown for the stage display (and, if [timerOnMain], the main screen):
-  /// '' = none, 'x' = followed from SOLEDAYO X, 'prox' = ProX's own countdown.
+  /// '' = none, 'x' = followed from SOLEDAYO X, 'prox' = SoleXpro's own countdown.
   final String timerSource;
   final String timerLabel; // "Sermon", "Service starts in"
   final String timerNext; // next segment in SOLEDAYO X
@@ -466,6 +595,29 @@ class LiveState {
   final String nameTag;
   final String nameTitle;
   final String nameStyle;
+
+  /// A message on the main screen for the congregation (see ScreenMessageLayer): its look
+  /// ('ticker' scrolls along the bottom, 'banner' slides in, 'alert' pops up in the middle),
+  /// colour, label ("ANNOUNCEMENT"), scrolling speed (1 slow … 3 fast) and a number that changes
+  /// with every new message, so the same words sent twice still play their entrance again.
+  final String screenMessage;
+  final String messageStyle;
+  final String messageColor;
+  final String messageLabel;
+  final int messageSpeed;
+  final int messageId;
+
+  /// The licence mark on the screens: '' none, 'trial' small in a corner, 'expired' large.
+  final String watermark;
+
+  /// Words of [text] already read aloud (highlighted on the screens); -1 = not following.
+  final int readTo;
+
+  /// Colour of the words already read (ARGB); 0 = the theme's accent.
+  final int readColor;
+
+  /// Words made bold or underlined: 'b|words', 'u|words' or 'bu|words' (see Emphasis).
+  final List<String> marks;
 
   /// How the stage display is arranged (StageLayout.toJson()).
   final Map<String, dynamic> stageLayout;
@@ -516,6 +668,16 @@ class LiveState {
     String? nameTitle,
     String? nameStyle,
     Map<String, dynamic>? stageLayout,
+    String? screenMessage,
+    String? messageStyle,
+    String? messageColor,
+    String? messageLabel,
+    int? messageSpeed,
+    int? messageId,
+    String? watermark,
+    int? readTo,
+    int? readColor,
+    List<String>? marks,
   }) =>
       LiveState(
         text: text ?? this.text,
@@ -558,6 +720,16 @@ class LiveState {
         nameTitle: nameTitle ?? this.nameTitle,
         nameStyle: nameStyle ?? this.nameStyle,
         stageLayout: stageLayout ?? this.stageLayout,
+        screenMessage: screenMessage ?? this.screenMessage,
+        messageStyle: messageStyle ?? this.messageStyle,
+        messageColor: messageColor ?? this.messageColor,
+        messageLabel: messageLabel ?? this.messageLabel,
+        messageSpeed: messageSpeed ?? this.messageSpeed,
+        messageId: messageId ?? this.messageId,
+        watermark: watermark ?? this.watermark,
+        readTo: readTo ?? this.readTo,
+        readColor: readColor ?? this.readColor,
+        marks: marks ?? this.marks,
       );
 
   Map<String, dynamic> toJson() => {
@@ -601,6 +773,16 @@ class LiveState {
         'nameTitle': nameTitle,
         'nameStyle': nameStyle,
         'stageLayout': stageLayout,
+        'screenMessage': screenMessage,
+        'messageStyle': messageStyle,
+        'messageColor': messageColor,
+        'messageLabel': messageLabel,
+        'messageSpeed': messageSpeed,
+        'messageId': messageId,
+        'watermark': watermark,
+        'readTo': readTo,
+        'readColor': readColor,
+        'marks': marks,
       };
 
   factory LiveState.fromJson(Map<String, dynamic> j) => LiveState(
@@ -644,6 +826,16 @@ class LiveState {
         nameTitle: j['nameTitle'] as String? ?? '',
         nameStyle: j['nameStyle'] as String? ?? 'gold',
         stageLayout: j['stageLayout'] is Map ? Map<String, dynamic>.from(j['stageLayout'] as Map) : const {},
+        screenMessage: j['screenMessage'] as String? ?? '',
+        messageStyle: j['messageStyle'] as String? ?? 'ticker',
+        messageColor: j['messageColor'] as String? ?? 'gold',
+        messageLabel: j['messageLabel'] as String? ?? '',
+        messageSpeed: (j['messageSpeed'] as num?)?.toInt() ?? 2,
+        messageId: (j['messageId'] as num?)?.toInt() ?? 0,
+        watermark: j['watermark'] as String? ?? '',
+        readTo: (j['readTo'] as num?)?.toInt() ?? -1,
+        readColor: (j['readColor'] as num?)?.toInt() ?? 0,
+        marks: [for (final m in (j['marks'] as List?) ?? const []) '$m'],
       );
 }
 

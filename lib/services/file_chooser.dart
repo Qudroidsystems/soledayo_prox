@@ -37,8 +37,14 @@ class FileChooser {
   /// On Windows / Linux one file is chosen and copied to a temporary folder first.
   static Future<List<String>> pickPaths({required List<String> extensions, required String prompt, bool multiple = true}) async {
     if (Platform.isMacOS) return _pickMacPaths(extensions, prompt, multiple: multiple);
-    final f = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: extensions);
-    if (f == null) return const [];
+    // Windows / Linux: the files where they are (videos can be gigabytes, so never copied).
+    final picked = multiple
+        ? await FilePicker.pickFiles(dialogTitle: prompt, type: FileType.custom, allowedExtensions: extensions)
+        : [?await FilePicker.pickFile(dialogTitle: prompt, type: FileType.custom, allowedExtensions: extensions)];
+    final direct = [for (final p in picked) ?p.path];
+    if (direct.length == picked.length) return direct;
+    if (picked.isEmpty) return const [];
+    final f = picked.first;
     final dir = await Directory.systemTemp.createTemp('prox_pick_');
     final safe = f.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
     final copy = File('${dir.path}${Platform.pathSeparator}$safe');
@@ -65,5 +71,37 @@ class FileChooser {
       throw Exception('The file window could not open: ${err.trim()}');
     }
     return '${r.stdout}'.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+  }
+
+  /// Opens the computer's Save window with [name] filled in, and writes [bytes] where the user
+  /// chose. Returns the path, or null when cancelled.
+  static Future<String?> save({required String name, required Uint8List bytes, required String prompt, String mime = 'application/octet-stream'}) async {
+    if (Platform.isMacOS) {
+      final safeName = name.replaceAll('"', "'");
+      final safePrompt = prompt.replaceAll('"', "'");
+      final r = await Process.run('/usr/bin/osascript', [
+        '-e',
+        'POSIX path of (choose file name with prompt "$safePrompt" default name "$safeName" default location (path to documents folder))',
+      ]);
+      if (r.exitCode != 0) {
+        if ('${r.stderr}'.contains('-128')) return null; // Cancel
+        throw Exception('The save window could not open: ${'${r.stderr}'.trim()}');
+      }
+      var path = '${r.stdout}'.trim();
+      if (path.isEmpty) return null;
+      final ext = name.contains('.') ? name.substring(name.lastIndexOf('.')) : '';
+      if (ext.isNotEmpty && !path.toLowerCase().endsWith(ext.toLowerCase())) path = '$path$ext';
+      await File(path).writeAsBytes(bytes, flush: true);
+      return path;
+    }
+    final uri = await FilePicker.saveFile(fileName: name, bytes: bytes, mimeType: mime, dialogTitle: prompt);
+    if (uri == null) return null;
+    if (uri.scheme == 'file') {
+      final f = File.fromUri(uri);
+      // Some platforms only return the path: make sure the file holds the bytes.
+      if (!f.existsSync() || f.lengthSync() == 0) await f.writeAsBytes(bytes, flush: true);
+      return f.path;
+    }
+    return uri.toString();
   }
 }

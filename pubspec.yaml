@@ -1,5 +1,5 @@
 name: soledayo_prox
-description: SOLEDAYO ProX — church presentation software (songs, Bible, media, multi-screen output). Developed by Qudroid Systems for THE EXPRESSION CHURCH.
+description: SoleXpro — church presentation software (songs, Bible, media, multi-screen output). Developed by Qudroid Systems for THE EXPRESSION CHURCH.
 publish_to: 'none'
 version: 0.1.0+1
 
@@ -12,6 +12,7 @@ dependencies:
 
   get: ^4.6.6
   get_storage: ^2.1.1
+  crypto: ^3.0.6 # checking licence signatures
 
   # Added by tool/setup.sh with `flutter pub add` (latest compatible versions):
   #   window_manager, screen_retriever   – output windows on the projector / TV
@@ -37,6 +38,16 @@ dependencies:
   # archive < 4.1 on Dart 3.10. Remove this line after upgrading Flutter (Dart 3.12+).
   image: 4.5.4
   speech_to_text: ^7.4.0
+  camera_macos: ^0.1.1 # live cameras and capture cards (LED camera zones, camera backgrounds)
+  camera_windows: ^0.2.6 # the same on Windows
+  camera_platform_interface: ^2.6.0
+  record: ^6.2.1
+  pdf: ^3.11.0
+  desktop_drop: ^0.8.4
+  flutter_tts: ^4.2.5
+  qr: ^3.0.3
+  webview_flutter: ^4.9.0 # web pages on the screens (Mac: Safari's engine)
+  webview_windows: ^0.4.0 # web pages on the screens (Windows: Edge WebView2)
 
 dev_dependencies:
   flutter_test:
@@ -48,8 +59,11 @@ flutter:
 
   assets:
     - assets/logos/
+    - assets/brand/
     - assets/images/
     - assets/bible/
+    - assets/bible/strongs/
+    - assets/bible/versions/
 
   fonts:
     - family: Poppins

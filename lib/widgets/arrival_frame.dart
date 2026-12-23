@@ -15,7 +15,13 @@ class ArrivalFrame extends StatefulWidget {
 }
 
 class _ArrivalFrameState extends State<ArrivalFrame> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 950), value: 1);
+  late final AnimationController _c;
+  @override
+  void initState() {
+    super.initState();
+    _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 950), value: 1);
+  }
+
 
   @override
   void didUpdateWidget(ArrivalFrame old) {

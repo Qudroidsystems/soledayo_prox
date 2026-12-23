@@ -6,15 +6,26 @@ import 'package:flutter/material.dart';
 import '../core/fonts.dart';
 import '../data/backgrounds.dart';
 import '../data/models.dart';
+import '../data/motion_templates.dart';
 import '../data/slide_theme.dart';
 import '../services/media_store.dart';
 import '../services/video_tools.dart';
 import 'animated_logo.dart';
 import 'countdown_text.dart';
 import 'motion.dart';
+import 'camera_feed.dart';
 import 'motion_background.dart';
+import 'license_watermark.dart';
 import 'name_tag.dart';
+import 'screen_message.dart';
+import 'verse_animation.dart';
 import 'video_layer.dart';
+import 'motion_template_view.dart';
+import 'web_page_layer.dart';
+import 'read_along_text.dart';
+import '../services/emphasis.dart';
+import 'word_study.dart';
+import '../controllers/bible_style.dart';
 
 /// Draws one slide exactly as the congregation sees it, in three layers:
 ///   1. background — the theme's gradient / colour / picture / video, or the operator's chosen background
@@ -98,6 +109,12 @@ class SlideView extends StatelessWidget {
       );
     } else if (s.text.trim().isEmpty) {
       words = const SizedBox.shrink(key: ValueKey('empty'));
+    } else if (WordStudy.decode(s.text) case final entry?) {
+      words = FittedBox(
+        key: ValueKey('ws${entry.id}'),
+        fit: BoxFit.contain,
+        child: SizedBox(width: canvas.width, height: canvas.height, child: WordStudySlide(entry: entry, accent: Color(theme.accent))),
+      );
     } else {
       words = FittedBox(
         key: ValueKey('t${s.text}|${_themeKey(s.theme)}'),
@@ -121,13 +138,47 @@ class SlideView extends StatelessWidget {
           child: SizedBox(
             width: canvas.width,
             height: canvas.height,
-            child: NameTagLayer(name: s.nameTag, title: s.nameTitle, style: s.nameStyle, animate: animate && !thumbnail),
+            child: Stack(fit: StackFit.expand, children: [
+              NameTagLayer(name: s.nameTag, title: s.nameTitle, style: s.nameStyle, animate: animate && !thumbnail),
+              ScreenMessageLayer(
+                text: s.screenMessage,
+                style: s.messageStyle,
+                color: s.messageColor,
+                label: s.messageLabel,
+                speed: s.messageSpeed,
+                id: s.messageId,
+                animate: animate && !thumbnail,
+              ),
+            ]),
           ),
         ),
       if (s.timerOnMain && s.hasTimer && !s.black && !thumbnail) _timer(s, big: hideWords || (s.text.trim().isEmpty && !s.hasMedia)),
+      if (s.watermark.isNotEmpty && !thumbnail)
+        FittedBox(fit: BoxFit.contain, child: SizedBox(width: canvas.width, height: canvas.height, child: LicenseWatermark(kind: s.watermark))),
     ]);
     // Its own layer: a slide changing does not make the rest of the window repaint.
     return RepaintBoundary(child: rounded > 0 ? ClipRRect(borderRadius: BorderRadius.circular(rounded), child: body) : ClipRect(child: body));
+  }
+
+  /// Verse words, animated when the Bible toolbar's fx asks for it (not in thumbnails).
+  Widget _verseText(String text, TextStyle style, TextAlign align, SlideTheme t) {
+    // Following the reader: the words already read light up. Marked words are bold or underlined.
+    final marks = Emphasis.wordStyles(text, state.marks);
+    if ((state.readTo > 0 || marks.isNotEmpty) && !thumbnail) {
+      return ReadAlongText(
+        text: text,
+        style: style,
+        textAlign: align,
+        readTo: state.readTo,
+        marks: marks,
+        color: state.readColor == 0 ? Color(t.accent) : Color(state.readColor),
+      );
+    }
+    final a = t.extra['anim'];
+    if (a is! Map || !animate || thumbnail) return Text(text, textAlign: align, style: style);
+    final anim = TextAnimation.fromJson(Map<String, dynamic>.from(a));
+    if (!anim.on) return Text(text, textAlign: align, style: style);
+    return AnimatedVerseText(text: text, style: style, kind: anim.kind, speed: anim.speed, textAlign: align);
   }
 
   /// The same theme always gives the same key (a new map each time must not restart the fade).
@@ -165,6 +216,25 @@ class SlideView extends StatelessWidget {
 
   Widget _background(LiveState s, SlideTheme t) {
     if (s.black || s.clearBackground) return const ColoredBox(key: ValueKey('bg-black'), color: Colors.black);
+    if (s.bgMedia.startsWith('camera:')) {
+      return CameraFeed(key: ValueKey('bg-${s.bgMedia}'), device: s.bgMedia.substring(7), name: 'Live camera', thumbnail: thumbnail);
+    }
+    // The Bible toolbar's background (solid, gradient, picture or video), unless the operator chose one.
+    final bb = t.extra['bg'];
+    if (s.bgMedia.isEmpty && bb is Map) {
+      final b = BibleBackground.fromJson(Map<String, dynamic>.from(bb));
+      Widget fill = switch (b.kind) {
+        'solid' => ColoredBox(color: Color(b.color1)),
+        'gradient' => DecoratedBox(decoration: BoxDecoration(gradient: b.gradient)),
+        'image' || 'video' when b.media.isNotEmpty => _media(b.media, b.kind, fit: b.boxFit, foreground: false),
+        _ => const SizedBox.shrink(),
+      };
+      return ColoredBox(
+        key: ValueKey('bg-x${jsonEncodeSafe(b.toJson())}'),
+        color: Colors.black,
+        child: Opacity(opacity: b.opacity, child: SizedBox.expand(child: fill)),
+      );
+    }
     final motion = MotionBackgrounds.indexOf(s.bgMedia);
     if (motion != null) return MotionBackground(key: ValueKey('bg-${s.bgMedia}'), index: motion, still: thumbnail);
     if (s.bgMedia.isNotEmpty) {
@@ -192,6 +262,18 @@ class SlideView extends StatelessWidget {
 
   /// A picture or video from the media folder.
   Widget _media(String rel, String type, {required BoxFit fit, required bool foreground}) {
+    // A motion template: playing on the output windows, a still frame everywhere else.
+    if (type == 'mtpl') {
+      final m = MotionSpec.parse(rel);
+      if (m == null) return const ColoredBox(color: Colors.black);
+      return MotionTemplateView(key: ValueKey(rel), spec: m, still: thumbnail || !playVideo);
+    }
+    // A web page: opened on the output windows, a card everywhere else.
+    if (type == 'web') {
+      final w = WebSlide.parse(rel);
+      if (thumbnail || !playVideo) return WebPageCard(slide: w);
+      return WebPageLayer(key: ValueKey('web${w.url}'), slide: w);
+    }
     final path = MediaStore.pathOf(rel);
     if (path.isEmpty) return const ColoredBox(color: Colors.black);
     if (type == 'video') {
@@ -297,27 +379,29 @@ class SlideView extends StatelessWidget {
     final lower = t.align == ThemeAlign.lowerThird;
     final left = t.align == ThemeAlign.left;
     final text = t.uppercase ? s.text.toUpperCase() : s.text;
-    final baseSize = (lower ? 64.0 : (scripture ? 72.0 : 84.0)) * t.size;
-    final color = Color(t.color);
+    final st = ThemeStyle.of(t);
+    final baseSize = (lower ? 64.0 : (scripture ? 72.0 : 84.0)) * st.size(t);
+    final color = st.color(t);
     final style = AppFonts.style(
       t.font,
       TextStyle(
         color: color,
         fontSize: baseSize,
-        height: 1.38,
-        fontWeight: t.bold ? FontWeight.w700 : FontWeight.w500,
-        shadows: t.shadow ? const [Shadow(color: Color(0x8C000000), blurRadius: 18, offset: Offset(0, 4))] : null,
+        height: st.lineHeight(1.38),
+        fontWeight: st.weight(t),
+        shadows: st.shadows(t),
       ),
     );
 
     if (t.layout != TextLayout.full) return _template(s, t, text, scripture);
 
-    final maxWidth = canvas.width - (lower ? 160.0 : 260.0);
+    final mx = st.marginX(lower ? 80 : 130);
+    final maxWidth = (canvas.width - mx * 2) * st.width;
     Widget block = ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
       child: scripture && ParallelText.isParallel(text)
           ? _parallel(text, s.footer, style, left: left, maxWidth: maxWidth)
-          : Text(text, textAlign: left ? TextAlign.left : TextAlign.center, style: style),
+          : _verseText(text, style, left ? TextAlign.left : TextAlign.center, t),
     );
     if (t.band || lower) {
       block = Container(
@@ -334,7 +418,9 @@ class SlideView extends StatelessWidget {
       ThemeAlign.left => Alignment.centerLeft,
       ThemeAlign.center => Alignment.center,
     };
-    final padding = lower ? const EdgeInsets.fromLTRB(80, 0, 80, 70) : const EdgeInsets.fromLTRB(130, 90, 130, 130);
+    final padding = lower
+        ? EdgeInsets.fromLTRB(mx, 0, mx, st.marginBottom(70))
+        : EdgeInsets.fromLTRB(mx, st.marginTop(90), mx, st.marginBottom(130));
     final showFooter = t.footer && s.footer.isNotEmpty && !lower;
 
     return Stack(children: [
@@ -360,10 +446,10 @@ class SlideView extends StatelessWidget {
             style: AppFonts.style(
               t.font,
               TextStyle(
-                color: scripture ? const Color(0xFFFFC14D) : color.withValues(alpha: 0.7),
-                fontSize: scripture ? 40 : 30,
+                color: st.refColor(t, scripture ? const Color(0xFFFFC14D) : color.withValues(alpha: 0.7)),
+                fontSize: (scripture ? 40 : 30) * st.refSize,
                 fontWeight: FontWeight.w600,
-                shadows: t.shadow ? const [Shadow(color: Color(0x8C000000), blurRadius: 10)] : null,
+                shadows: st.shadows(t, blur: 10, dy: 0),
               ),
             ),
           ),
@@ -377,9 +463,10 @@ class SlideView extends StatelessWidget {
   /// top banner. The reference (or song title) sits in the accent colour above the words.
   Widget _template(LiveState s, SlideTheme t, String text, bool scripture) {
     final w = canvas.width, h = canvas.height;
-    final accent = Color(t.accent);
+    final st = ThemeStyle.of(t);
+    final accent = st.refColor(t, Color(t.accent));
     final onAccent = accent.computeLuminance() > 0.45 ? const Color(0xFF111111) : Colors.white;
-    final fg = Color(t.color);
+    final fg = st.color(t);
     final tag = t.footer ? s.footer : '';
     final opaque = t.layout == TextLayout.split ? t.panelOpacity.clamp(0.9, 1.0) : t.panelOpacity;
     final panel = Color(t.panelColor).withValues(alpha: opaque);
@@ -388,10 +475,10 @@ class SlideView extends StatelessWidget {
           t.font,
           TextStyle(
             color: fg,
-            fontSize: size * t.size,
-            height: 1.36,
-            fontWeight: t.bold ? FontWeight.w700 : FontWeight.w500,
-            shadows: t.shadow ? const [Shadow(color: Color(0x8C000000), blurRadius: 14, offset: Offset(0, 3))] : null,
+            fontSize: size * st.size(t),
+            height: st.lineHeight(1.36),
+            fontWeight: st.weight(t),
+            shadows: st.shadows(t, blur: 14, dy: 3),
           ),
         );
 
@@ -399,18 +486,24 @@ class SlideView extends StatelessWidget {
     Widget fitted(double width, double size, {TextAlign align = TextAlign.left, Alignment at = Alignment.centerLeft}) => FittedBox(
           fit: BoxFit.scaleDown,
           alignment: at,
-          child: SizedBox(width: width, child: Text(text, textAlign: align, style: words(size))),
+          child: SizedBox(width: width, child: _verseText(text, words(size), align, t)),
         );
 
-    Widget pill(double size) => Container(
+    Widget pill(double size0) {
+      final size = size0 * st.refSize;
+      return Container(
           padding: EdgeInsets.symmetric(horizontal: size * 0.75, vertical: size * 0.32),
           decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(size * 0.45)),
           child: Text(tag.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis,
               style: AppFonts.style(t.font, TextStyle(color: onAccent, fontSize: size, fontWeight: FontWeight.w800, letterSpacing: size * 0.06))),
-        );
+      );
+    }
 
-    Widget label(double size) => Text(tag.toUpperCase(), maxLines: 2, overflow: TextOverflow.ellipsis,
-        style: AppFonts.style(t.font, TextStyle(color: accent, fontSize: size, fontWeight: FontWeight.w800, letterSpacing: size * 0.08)));
+    Widget label(double size0) {
+      final size = size0 * st.refSize;
+      return Text(tag.toUpperCase(), maxLines: 2, overflow: TextOverflow.ellipsis,
+          style: AppFonts.style(t.font, TextStyle(color: accent, fontSize: size, fontWeight: FontWeight.w800, letterSpacing: size * 0.08)));
+    }
 
     Widget rule(double width) => Container(width: width, height: 6, decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(3)));
 
@@ -508,3 +601,6 @@ class SlideView extends StatelessWidget {
     }
   }
 }
+
+/// A stable text for a small map (used in widget keys).
+String jsonEncodeSafe(Map<String, dynamic> m) => m.entries.map((e) => '${e.key}=${e.value}').join('|');

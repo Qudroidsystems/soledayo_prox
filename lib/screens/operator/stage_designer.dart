@@ -80,15 +80,19 @@ class _StageDesignerState extends State<StageDesigner> {
             child: SingleChildScrollView(
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 head('Arrangement'),
-                for (final e in StageLayout.arrangements.entries)
-                  RadioListTile<String>(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    value: e.key,
-                    groupValue: g.arrangement,
-                    title: Text(e.value, style: TextStyle(color: k.text, fontSize: 13)),
-                    onChanged: (a) => _set(StageLayout.preset(a ?? 'classic').copyWith(background: g.background, clock24: g.clock24)),
-                  ),
+                RadioGroup<String>(
+                  groupValue: g.arrangement,
+                  onChanged: (a) => _set(StageLayout.preset(a ?? 'classic').copyWith(background: g.background, clock24: g.clock24)),
+                  child: Column(children: [
+                    for (final e in StageLayout.arrangements.entries)
+                      RadioListTile<String>(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: e.key,
+                        title: Text(e.value, style: TextStyle(color: k.text, fontSize: 13)),
+                      ),
+                  ]),
+                ),
                 head('Show'),
                 check('Now (the slide on the screen)', g.showNow, (b) => g.copyWith(showNow: b)),
                 check('Next slide', g.showNext, (b) => g.copyWith(showNext: b)),

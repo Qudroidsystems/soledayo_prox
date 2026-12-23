@@ -13,6 +13,16 @@ void main() {
     expect(BibleBooks.short.length, 66);
   });
 
+  test('space after the chapter adds the colon', () {
+    expect(BibleRef.withColon('john 3'), 'John 3:');
+    expect(BibleRef.withColon('jn 3 '), 'John 3:');
+    expect(BibleRef.withColon('1 cor 13'), '1 Corinthians 13:');
+    expect(BibleRef.withColon('ps 23'), 'Psalms 23:');
+    expect(BibleRef.withColon('John 3:16'), isNull); // already has a verse
+    expect(BibleRef.withColon('john'), isNull); // no chapter yet
+    expect(BibleRef.withColon('love one another'), isNull); // a word search
+  });
+
   test('several verses on one slide', () {
     final books = List.generate(66, (_) => <List<String>>[]);
     books[42] = [

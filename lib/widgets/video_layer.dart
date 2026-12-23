@@ -1,8 +1,10 @@
+import 'dart:io';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import '../services/crash_log.dart';
 
 /// Plays a video file inside a slide (media_kit: hardware decoding on macOS and Windows).
 ///
@@ -94,6 +96,7 @@ class _VideoLayerState extends State<VideoLayer> {
     try {
       await _player.setVolume(_volume);
       await _player.setPlaylistMode(_playlistMode);
+      CrashLog.note('Video open ${widget.path.split(Platform.pathSeparator).last}');
       await _player.open(Media(Uri.file(widget.path).toString()), play: widget.playing);
       // Once loaded, jump to where the other screens are.
       Future<void>.delayed(const Duration(milliseconds: 500), () => _align(force: true));

@@ -23,7 +23,7 @@ class AlertPulse extends StatefulWidget {
 }
 
 class _AlertPulseState extends State<AlertPulse> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: _period);
+  late final AnimationController _a;
 
   Duration get _period => Duration(milliseconds: widget.urgent ? 450 : 800);
   bool get _animating => widget.active && (widget.style == 'blink' || widget.style == 'pulse');
@@ -31,6 +31,7 @@ class _AlertPulseState extends State<AlertPulse> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
+    _a = AnimationController(vsync: this, duration: _period);
     if (_animating) _a.repeat(reverse: true);
   }
 
@@ -87,13 +88,14 @@ class TimeUpOverlay extends StatefulWidget {
 }
 
 class _TimeUpOverlayState extends State<TimeUpOverlay> with SingleTickerProviderStateMixin {
-  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
+  late final AnimationController _a;
 
   bool get _on => widget.style != 'none' && (widget.timeUp || (widget.almostUp && widget.style == 'flash'));
 
   @override
   void initState() {
     super.initState();
+    _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
     if (_on) _a.repeat(reverse: true);
   }
 

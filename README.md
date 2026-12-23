@@ -1,4 +1,4 @@
-# SOLEDAYO ProX
+# SoleXpro
 
 Church presentation software — songs, Bible, media and multi-screen output — in the spirit of ProPresenter,
 EasyWorship and PewBeam. Developed by **Qudroid Systems**, owned by **THE EXPRESSION CHURCH**.

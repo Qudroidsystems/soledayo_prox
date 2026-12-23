@@ -8,7 +8,11 @@ import '../../core/fonts.dart';
 import '../../services/display_window.dart';
 import '../../data/led.dart';
 import '../../widgets/animated_logo.dart';
+import '../../widgets/caption_bar.dart';
+import '../../widgets/follow_qr_card.dart';
 import '../../widgets/led_canvas.dart';
+import '../../widgets/output_geometry.dart';
+import '../../widgets/screen_props_layer.dart';
 import '../../widgets/slide_view.dart';
 import '../../widgets/stage_view.dart';
 import '../../data/stage_layout.dart';
@@ -43,9 +47,21 @@ class MainOutputScreen extends StatelessWidget {
     return _OutputKeys(
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: Obx(() => Stack(fit: StackFit.expand, children: [
+        // Fitted to the projector (Tools › Screens & overlays › Projector fit): flip, corner pin, soft edges.
+        body: Obx(() => OutputGeometry(fit: OutputGeometry.pick(c.extras['geom'], 'main'), child: Stack(fit: StackFit.expand, children: [
               SlideView(state: c.live.value, playVideo: true),
+              // The logo in the corner and the social line (Tools › Screens & overlays).
+              if (c.extras['props'] is Map)
+                Positioned.fill(
+                  child: ScreenPropsLayer(
+                    props: Map<String, dynamic>.from(c.extras['props'] as Map),
+                    hidden: c.live.value.black || c.live.value.logo,
+                  ),
+                ),
+              if (c.caption['on'] == true) Positioned.fill(child: IgnorePointer(child: CaptionBar(cap: Map<String, dynamic>.of(c.caption)))),
+              if (c.extras['follow'] is Map) Positioned.fill(child: IgnorePointer(child: FollowQrCard(follow: Map<String, dynamic>.from(c.extras['follow'] as Map)))),
               _EmergencyCover(emergency: c.led.value.emergency, outputId: 'main'),
+              if (_testPattern(c, 'main') case final kind?) Positioned.fill(child: ScreenTestPattern(kind: kind)),
               if (!c.connected.value) ...[
                 const Center(child: FittedBox(fit: BoxFit.scaleDown, child: Padding(padding: EdgeInsets.all(60), child: AnimatedLogo(size: 80)))),
                 Positioned(
@@ -54,7 +70,7 @@ class MainOutputScreen extends StatelessWidget {
                   child: Text('Waiting for the operator…', style: AppFonts.label(Colors.white38, size: 13)),
                 ),
               ],
-            ])),
+            ]))),
       ),
     );
   }
@@ -72,14 +88,24 @@ class StageOutputScreen extends StatelessWidget {
         backgroundColor: Colors.black,
         body: Obx(() {
           final l = c.live.value;
-          return Stack(fit: StackFit.expand, children: [
+          return OutputGeometry(fit: OutputGeometry.pick(c.extras['geom'], 'stage'), child: Stack(fit: StackFit.expand, children: [
             StageView(state: l, layout: StageLayout.fromJson(l.stageLayout), connected: c.connected.value),
             _EmergencyCover(emergency: c.led.value.emergency, outputId: 'stage'),
-          ]);
+            if (_testPattern(c, 'stage') case final kind?) Positioned.fill(child: ScreenTestPattern(kind: kind)),
+          ]));
         }),
       ),
     );
   }
+}
+
+/// The test pattern this window shows ('grid', 'bars', 'white', 'black'), or null.
+String? _testPattern(OutputClient c, String window) {
+  final t = c.extras['test'];
+  if (t is! Map) return null;
+  final on = '${t['on'] ?? ''}';
+  if (on != window && on != 'both') return null;
+  return '${t['kind'] ?? 'grid'}';
 }
 
 /// The emergency message over a main or stage window, when the operator includes it.
@@ -111,7 +137,7 @@ class LedOutputScreen extends StatelessWidget {
         body: Obx(() {
           final snap = c.led.value;
           final o = snap.output(c.ledId);
-          return Stack(fit: StackFit.expand, children: [
+          return OutputGeometry(fit: OutputGeometry.pick(c.extras['geom'], 'led:${c.ledId}'), child: Stack(fit: StackFit.expand, children: [
             if (o == null)
               Center(child: Text(c.connected.value ? 'This LED output was removed on the laptop' : '', style: AppFonts.label(Colors.white38, size: 14)))
             else
@@ -127,10 +153,11 @@ class LedOutputScreen extends StatelessWidget {
                 sound: o.sound,
                 testPattern: o.testPattern,
                 cabinet: Size(o.cabinetW.toDouble(), o.cabinetH.toDouble()),
+                region: o.region,
               ),
             if (!c.connected.value)
               Positioned(right: 16, bottom: 12, child: Text('Waiting for the operator…', style: AppFonts.label(Colors.white38, size: 13))),
-          ]);
+          ]));
         }),
       ),
     );

@@ -267,7 +267,6 @@ class _LedDesignerState extends State<LedDesigner> {
                       Icon(kind.icon, size: 16, color: kind.color),
                       const SizedBox(width: 10),
                       Expanded(child: Text(kind.label, style: TextStyle(color: k.text, fontSize: 12.5))),
-                      if (kind == ZoneKind.camera) Text('part 2', style: TextStyle(color: k.muted, fontSize: 10)),
                     ]),
                   ),
                 ),

@@ -32,13 +32,62 @@ class Store {
   static const _nameTags = 'name_tags';
   static const _nameTagSeconds = 'name_tag_seconds';
   static const _recordAudio = 'record_audio';
+  static const _joinHost = 'join_host';
+  static const _joinName = 'join_name';
+  static const _joinLane = 'join_lane';
+  static const _operatorApprove = 'operator_approve';
   static const _bibleSecond = 'bible_second_version';
   static const _bibleParallel = 'bible_parallel_versions';
   static const _bibleLayout = 'bible_parallel_layout';
 
+  /// Bundled Bible versions (ASV, DBY, YLT) the operator removed: not installed again.
+  static Set<String> get removedBundledBibles => {for (final x in (_box.read<List>('removed_bundled_bibles') ?? const [])) '$x'};
+  static Future<void> setRemovedBundledBibles(List<String> v) => _box.write('removed_bundled_bibles', v);
+
+  /// NDI output on: opened again when SoleXpro starts.
+  static bool get ndiOn => _box.read<bool>('ndi_on') ?? false;
+  static Future<void> setNdiOn(bool v) => _box.write('ndi_on', v);
+
+  /// Transcription: 'local' (the computer's own speech recognition), 'whisper' (offline, whisper.cpp) or 'deepgram' (cloud).
+  static String get transcribeEngine => _box.read<String>('transcribe_engine') ?? 'local';
+  static Future<void> setTranscribeEngine(String v) => _box.write('transcribe_engine', v);
+  /// Whisper (offline): whisper-server's path and the model file ('' = found by themselves).
+  static String get whisperServer => _box.read<String>('whisper_server') ?? '';
+  static Future<void> setWhisperServer(String v) => _box.write('whisper_server', v.trim());
+  static String get whisperModel => _box.read<String>('whisper_model') ?? '';
+  static Future<void> setWhisperModel(String v) => _box.write('whisper_model', v.trim());
+  static String get deepgramKey => _box.read<String>('deepgram_key') ?? '';
+  static Future<void> setDeepgramKey(String v) => _box.write('deepgram_key', v.trim());
+  static String get deepgramModel => _box.read<String>('deepgram_model') ?? 'nova-3';
+  static Future<void> setDeepgramModel(String v) => _box.write('deepgram_model', v);
+  /// A verse found from a phrase the preacher says: 'ask' (default), 'auto' or 'off'.
+  static String get phraseMode => _box.read<String>('phrase_mode') ?? 'ask';
+  static Future<void> setPhraseMode(String v) => _box.write('phrase_mode', v);
+  static String get transcribeLanguage => _box.read<String>('transcribe_language') ?? 'en';
+  static Future<void> setTranscribeLanguage(String v) => _box.write('transcribe_language', v);
+
+  /// The microphone or sound-desk input to listen to (its id; empty = the computer's default).
+  static String get micDevice => _box.read<String>('mic_device') ?? '';
+  static Future<void> setMicDevice(String v) => _box.write('mic_device', v);
+
   /// The console look: cockpit-dark | cockpit-light | apple-light | apple-dark.
-  static String get themeName => _box.read<String>(_theme) ?? 'cockpit-dark';
-  static Future<void> setThemeName(String v) => _box.write(_theme, v);
+  /// Before the six looks, 'cockpit-…' meant the black-and-white studio look: those saved names
+  /// become 'studio-…' once.
+  static String get themeName {
+    final v = _box.read<String>(_theme);
+    if (v == null) return 'studio-dark';
+    if (_box.read<bool>('theme_names_v2') != true) {
+      final moved = switch (v) { 'cockpit-light' || 'apple-light' => 'studio-light', _ => 'studio-dark' };
+      _box.write(_theme, moved);
+      _box.write('theme_names_v2', true);
+      return moved;
+    }
+    return v;
+  }
+  static Future<void> setThemeName(String v) async {
+    await _box.write('theme_names_v2', true);
+    await _box.write(_theme, v);
+  }
 
   /// PIN phones must type to control the presentation (made up the first time).
   static String get pin {
@@ -56,6 +105,23 @@ class Store {
 
   static String get font => _box.read<String>(_font) ?? 'Poppins';
   static Future<void> setFont(String v) => _box.write(_font, v);
+
+  // ---- Appearance (Settings › Appearance)
+  /// 'solid' or 'glass' (frosted, see-through panels and buttons).
+  static String get uiStyle => _box.read<String>('ui_style') ?? 'solid';
+  static Future<void> setUiStyle(String v) => _box.write('ui_style', v);
+  /// How strongly glass blurs what is behind it (4–40).
+  static double get glassBlur => (_box.read<num>('glass_blur') ?? 20).toDouble();
+  static Future<void> setGlassBlur(double v) => _box.write('glass_blur', v);
+  /// Brand colour chosen by the user (ARGB), or 0 for the theme's own.
+  static int get brandColor => _box.read<int>('brand_color') ?? 0;
+  static Future<void> setBrandColor(int v) => _box.write('brand_color', v);
+  /// 'compact' | 'standard' | 'round'.
+  static String get corners => _box.read<String>('ui_corners') ?? 'standard';
+  static Future<void> setCorners(String v) => _box.write('ui_corners', v);
+  /// 'full' | 'fast' | 'off'.
+  static String get motion => _box.read<String>('ui_motion') ?? 'full';
+  static Future<void> setMotion(String v) => _box.write('ui_motion', v);
 
   /// Show the small credit line (song title · author, or the Bible reference) under the text.
   static bool get showFooter => _box.read<bool>(_footer) ?? true;
@@ -90,11 +156,33 @@ class Store {
 
   /// Seconds a name tag stays on the screen (0 = until hidden).
   static int get nameTagSeconds => _box.read<int>(_nameTagSeconds) ?? 10;
+
+  /// Screen messages: look, colour, label, speed, where they go, how long they stay, and recent ones (JSON).
+  static Map<String, dynamic> get messageLook {
+    final v = _box.read<Map>('message_look');
+    return v == null ? const {} : Map<String, dynamic>.from(v);
+  }
+
+  static Future<void> setMessageLook(Map<String, dynamic> v) => _box.write('message_look', v);
+  static List<String> get recentMessages => [for (final x in (_box.read<List>('recent_messages') ?? const [])) '$x'];
+  static Future<void> setRecentMessages(List<String> v) => _box.write('recent_messages', v);
   static Future<void> setNameTagSeconds(int v) => _box.write(_nameTagSeconds, v);
 
   /// Recordings include sound from the computer's sound input.
   static bool get recordAudio => _box.read<bool>(_recordAudio) ?? true;
   static Future<void> setRecordAudio(bool v) => _box.write(_recordAudio, v);
+
+  /// Several operators: the main laptop this one last joined, the name and part used.
+  static String get joinHost => _box.read<String>(_joinHost) ?? '';
+  static Future<void> setJoinHost(String v) => _box.write(_joinHost, v);
+  static String get joinName => _box.read<String>(_joinName) ?? '';
+  static Future<void> setJoinName(String v) => _box.write(_joinName, v);
+  static String get joinLane => _box.read<String>(_joinLane) ?? 'all';
+  static Future<void> setJoinLane(String v) => _box.write(_joinLane, v);
+
+  /// On the main laptop: joined operators wait for approval before their items go live.
+  static bool get operatorApprove => _box.read<bool>(_operatorApprove) ?? false;
+  static Future<void> setOperatorApprove(bool v) => _box.write(_operatorApprove, v);
 
   /// LED wall layouts and outputs (JSON, see LedWall).
   static String? get ledData => _box.read<String>(_led);

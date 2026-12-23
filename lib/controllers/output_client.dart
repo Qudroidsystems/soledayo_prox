@@ -25,6 +25,12 @@ class OutputClient extends GetxController {
   final Rx<LedSnapshot> led = LedSnapshot.empty.obs;
   final RxBool connected = false.obs;
 
+  /// Live captions: what the preacher is saying, when the operator shows it on this screen ({on, text, …}).
+  final RxMap<String, dynamic> caption = <String, dynamic>{}.obs;
+
+  /// Extra parts of the state from features (band view, follow-along…), by key.
+  final RxMap<String, dynamic> extras = <String, dynamic>{}.obs;
+
   WebSocket? _ws;
   Timer? _retry;
   bool _closed = false;
@@ -59,6 +65,13 @@ class OutputClient extends GetxController {
       if (m['type'] == 'state' && m['led'] is Map) {
         led.value = LedSnapshot.fromJson(Map<String, dynamic>.from(m['led'] as Map));
       }
+      if (m['type'] == 'state') {
+        if (m['cap'] is Map) caption.assignAll(Map<String, dynamic>.from(m['cap'] as Map));
+        for (final key in const ['band', 'follow', 'stream', 'props', 'test', 'geom']) {
+          if (m[key] is Map) extras[key] = Map<String, dynamic>.from(m[key] as Map);
+        }
+      }
+      if (m['type'] == 'cap') caption.assignAll(m);
     } catch (_) {}
   }
 

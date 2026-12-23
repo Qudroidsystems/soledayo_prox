@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- SoleXpro mark: an X of two light beams, indigo and orange, crossing where the light meets. -->
+  <defs>
+    <linearGradient id="ind" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8A96FF"/>
+      <stop offset="1" stop-color="#4B57D6"/>
+    </linearGradient>
+    <linearGradient id="org" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFB15C"/>
+      <stop offset="1" stop-color="#F0610F"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="0.35" stop-color="#FFE3C2" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#FF8A3D" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- indigo beam: top-left to bottom-right -->
+  <path d="M120 96 L392 416" stroke="url(#ind)" stroke-width="84" stroke-linecap="round" fill="none"/>
+  <!-- orange beam: top-right to bottom-left, over the indigo -->
+  <path d="M392 96 L120 416" stroke="url(#org)" stroke-width="84" stroke-linecap="round" fill="none"/>
+  <!-- light where they cross -->
+  <circle cx="256" cy="256" r="96" fill="url(#glow)"/>
+  <!-- a small star of light -->
+  <path d="M466 18 L476 44 L502 54 L476 64 L466 90 L456 64 L430 54 L456 44 Z" fill="#FFE3C2"/>
+</svg>

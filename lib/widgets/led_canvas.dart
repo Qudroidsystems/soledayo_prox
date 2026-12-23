@@ -4,9 +4,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../data/led.dart';
+import '../data/led_timing.dart';
 import '../data/models.dart';
 import '../services/media_store.dart';
 import '../services/video_tools.dart';
+import 'camera_feed.dart';
 import 'countdown_text.dart';
 import 'motion_background.dart';
 import 'slide_view.dart';
@@ -33,6 +35,7 @@ class LedCanvas extends StatelessWidget {
     this.onZoneTap,
     this.testPattern = false,
     this.cabinet = Size.zero,
+    this.region = const Rect.fromLTWH(0, 0, 1, 1),
   });
 
   /// null = nothing live on this output yet (black).
@@ -60,11 +63,18 @@ class LedCanvas extends StatelessWidget {
   final bool testPattern;
   final Size cabinet;
 
+  /// The part of the layout this output shows (fractions of the layout canvas); see LedOutput.region.
+  final Rect region;
+
   @override
   Widget build(BuildContext context) {
     final l = layout;
-    final sx = l == null ? 1.0 : canvas.width / l.width;
-    final sy = l == null ? 1.0 : canvas.height / l.height;
+    // The whole layout is drawn at the size that makes [region] fill this output, moved so only [region] shows.
+    final rw = region.width.clamp(0.01, 1.0), rh = region.height.clamp(0.01, 1.0);
+    final full = Size(canvas.width / rw, canvas.height / rh);
+    final ox = region.left * full.width, oy = region.top * full.height;
+    final sx = l == null ? 1.0 : full.width / l.width;
+    final sy = l == null ? 1.0 : full.height / l.height;
     final e = emergency;
     final body = SizedBox(
       width: canvas.width,
@@ -75,8 +85,8 @@ class LedCanvas extends StatelessWidget {
           for (final z in l.zones)
             Positioned(
               key: ValueKey('${l.id}/${z.id}'),
-              left: z.x * sx,
-              top: z.y * sy,
+              left: z.x * sx - ox,
+              top: z.y * sy - oy,
               width: z.w * sx,
               height: z.h * sy,
               child: _ZoneFrame(
@@ -169,7 +179,13 @@ class ZoneView extends StatelessWidget {
           ZoneKind.clock => _ClockFace(zone: z, size: size),
           ZoneKind.countdown => _countdown(size),
           ZoneKind.ticker => _Ticker(zone: z, size: size, still: thumbnail),
-          ZoneKind.camera => _camera(size),
+          ZoneKind.camera => CameraFeed(
+              device: z.camera,
+              name: z.cameraName.isEmpty ? z.name : z.cameraName,
+              fit: z.fit == 'contain' ? BoxFit.contain : (z.fit == 'fill' ? BoxFit.fill : BoxFit.cover),
+              mirror: z.mirror,
+              thumbnail: thumbnail,
+            ),
         };
       }
       // Live slides draw their own background (the slide theme).
@@ -328,25 +344,6 @@ class ZoneView extends StatelessWidget {
       ),
     );
   }
-
-  Widget _camera(Size size) => Container(
-        decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF2B3440), Color(0xFF11161D)])),
-        child: Center(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Padding(
-              padding: const EdgeInsets.all(40),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.videocam_outlined, color: Colors.white54, size: 120),
-                const SizedBox(height: 16),
-                Text(zone.name, style: const TextStyle(color: Colors.white70, fontSize: 48, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
-                const Text('Live camera comes in part 2', style: TextStyle(color: Colors.white38, fontSize: 32)),
-              ]),
-            ),
-          ),
-        ),
-      );
 }
 
 /// Shows item after item, changing at the times every window works out from [startMs].
@@ -486,12 +483,13 @@ class _Ticker extends StatefulWidget {
 }
 
 class _TickerState extends State<_Ticker> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 20));
+  late final AnimationController _c;
   double _textWidth = 0;
 
   @override
   void initState() {
     super.initState();
+    _c = AnimationController(vsync: this, duration: const Duration(seconds: 20));
     _measure();
   }
 

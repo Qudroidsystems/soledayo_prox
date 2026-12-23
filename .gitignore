@@ -46,3 +46,8 @@ app.*.map.json
 
 # Earlier GozakMart code kept for reference while UniVite is built
 /_gozak_old/
+
+# Release builds
+/dist/
+*.dmg
+.solexpro_sync*

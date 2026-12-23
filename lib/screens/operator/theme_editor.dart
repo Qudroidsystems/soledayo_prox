@@ -12,12 +12,15 @@ import '../../widgets/motion.dart';
 import '../../widgets/motion_background.dart';
 import '../../widgets/slide_view.dart';
 import 'template_gallery.dart';
+import 'theme_studio.dart';
 
 /// Create and change slide themes: font, size, colour, position, capitals, shadow, band, background.
 class ThemeEditor extends StatefulWidget {
   const ThemeEditor({super.key});
 
-  static Future<void> open(BuildContext context) => showSmoothDialog<void>(context: context, builder: (_) => const ThemeEditor());
+  /// Opens Theme Studio (the full-screen editor). The older dialog stays available as [openClassic].
+  static Future<void> open(BuildContext context) => ThemeStudio.open(context);
+  static Future<void> openClassic(BuildContext context) => showSmoothDialog<void>(context: context, builder: (_) => const ThemeEditor());
 
   @override
   State<ThemeEditor> createState() => _ThemeEditorState();

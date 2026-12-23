@@ -1,3 +1,4 @@
+import 'quit_guard.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -29,7 +30,10 @@ enum OutputKind {
   main('Main output'),
 
   /// The confidence monitor at the pulpit / for the band.
-  stage('Stage display');
+  stage('Stage display'),
+
+  /// The main output and lower third sent over the network (vMix, OBS, Qudroid), from a small window.
+  ndi('NDI output');
 
   const OutputKind(this.label);
   final String label;
@@ -86,12 +90,18 @@ class OutputService extends GetxService with WindowListener {
     // The console needs room: never smaller than 1180×720, and full size on a small first window.
     try {
       await windowManager.setMinimumSize(const Size(1180, 720));
-      await windowManager.setTitle('SOLEDAYO ProX');
+      await windowManager.setTitle('SoleXpro');
+      // Linux: the window / taskbar icon (macOS and Windows take theirs from the app bundle).
+      if (Platform.isLinux) {
+        final icon = '${File(Platform.resolvedExecutable).parent.path}/data/flutter_assets/assets/brand/app_icon.png';
+        if (File(icon).existsSync()) await windowManager.setIcon(icon);
+      }
       final size = await windowManager.getSize();
       if (size.width < 1300 || size.height < 780) await windowManager.maximize();
     } catch (_) {}
     windowManager.addListener(this);
     await windowManager.setPreventClose(true);
+    QuitGuard.beforeQuit = _shutDown;
     return this;
   }
 
@@ -131,6 +141,7 @@ class OutputService extends GetxService with WindowListener {
   ScreenInfo? defaultScreen(OutputKind k) {
     final sec = secondaries;
     if (sec.isEmpty) return null;
+    if (k == OutputKind.ndi) return null; // its own small window on the laptop's screen
     if (k == OutputKind.stage && sec.length > 1) return sec[1];
     return sec.first;
   }
@@ -139,7 +150,7 @@ class OutputService extends GetxService with WindowListener {
   Future<void> open(OutputKind kind, {String? screenId}) async {
     final ch = channel(kind);
     if (ch.process != null) close(kind);
-    final target = screenId ?? ch.screenId.value ?? defaultScreen(kind)?.id ?? '';
+    final target = kind == OutputKind.ndi ? '' : (screenId ?? ch.screenId.value ?? defaultScreen(kind)?.id ?? '');
     await _launch(ch, target, {'PROX_OUTPUT': kind.name});
   }
 
@@ -216,6 +227,13 @@ class OutputService extends GetxService with WindowListener {
 
   @override
   void onWindowClose() async {
+    // Ask first: closing by accident during a service would black out the screens.
+    QuitGuard.beforeQuit = _shutDown;
+    if (!await QuitGuard.confirm(why: 'close button')) return;
+    await windowManager.destroy();
+  }
+
+  void _shutDown() {
     _poll?.cancel();
     try {
       beforeQuit?.call();
@@ -226,6 +244,5 @@ class OutputService extends GetxService with WindowListener {
     for (final id in _led.keys.toList()) {
       closeLed(id);
     }
-    await windowManager.destroy();
   }
 }
