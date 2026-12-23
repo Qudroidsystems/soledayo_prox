@@ -5,6 +5,7 @@ import '../../controllers/dock.dart';
 import '../../controllers/presenter.dart';
 import '../../core/cockpit.dart';
 import '../../data/bible.dart';
+import '../../services/walk_in_music.dart';
 import '../../services/cue_macros.dart';
 import '../../services/hardware_control.dart';
 import '../../services/output_history.dart';
@@ -13,6 +14,14 @@ import 'announcements_dialog.dart';
 import 'church_tools.dart';
 import 'cues_panel.dart';
 import 'message_dialog.dart';
+import 'audience_dialog.dart';
+import 'quote_cards_dialog.dart';
+import 'preflight_dialog.dart';
+import 'projector_fit_dialog.dart';
+import 'motion_templates_dialog.dart';
+import 'sermon_outline_dialog.dart';
+import 'timed_cues_dialog.dart';
+import 'web_page_dialog.dart';
 import 'screens_dialog.dart';
 import 'service_tools.dart';
 
@@ -228,6 +237,17 @@ class _CommandPaletteState extends State<CommandPalette> {
       _Hit(title: 'New cue…', icon: Icons.add_circle_outline_rounded, group: 'Actions', run: (c) => CueEditor.open(c, null)),
       _Hit(title: 'Messages on the screen…', icon: Icons.campaign_outlined, group: 'Actions', run: (c) => MessageDialog.open(c)),
       _Hit(title: 'Announcements and pre-service loop…', icon: Icons.slideshow_rounded, group: 'Actions', run: (c) => AnnouncementsDialog.open(c)),
+      _Hit(title: 'Ready for service?', subtitle: 'Check the screens, media, microphone, internet, licence and power', icon: Icons.verified_outlined, group: 'Actions', run: (c) => PreflightDialog.open(c)),
+      _Hit(title: 'Audience…', subtitle: 'Questions, prayer requests and live polls from phones', icon: Icons.groups_rounded, group: 'Actions', run: (c) => AudienceDialog.open(c)),
+      _Hit(title: 'Sermon notes…', subtitle: 'Turn the pastor\'s notes (Word, PDF, WhatsApp) into slides with the scriptures', icon: Icons.article_outlined, group: 'Actions', run: (c) => SermonOutlineDialog.open(c)),
+      _Hit(title: 'Motion templates…', subtitle: 'Animated welcome, offering, prayer, countdown, birthday and season screens', icon: Icons.movie_filter_outlined, group: 'Actions', run: (c) => MotionTemplatesDialog.open(c)),
+      _Hit(title: 'Web page…', subtitle: 'A website, giving page or form on the screens', icon: Icons.public_rounded, group: 'Actions', run: (c) => WebPageDialog.open(c)),
+      _Hit(title: 'Quote cards…', subtitle: 'A line from the sermon as a picture to share', icon: Icons.format_quote_rounded, group: 'Actions', run: (c) => QuoteCardsDialog.open(c)),
+      _Hit(title: 'Rehearsal mode', subtitle: 'Hold the congregation’s screens while you practise', icon: Icons.pause_circle_outline_rounded, group: 'Actions', run: (c) => Presenter.to.rehearsal.value ? Presenter.to.endRehearsal() : Presenter.to.startRehearsal()),
+      _Hit(title: 'Timed cues…', subtitle: 'Cues that run by themselves at a time of day', icon: Icons.schedule_rounded, group: 'Actions', run: (c) => TimedCuesDialog.open(c)),
+      _Hit(title: 'Play walk-in music', subtitle: 'Fades in', icon: Icons.music_note_rounded, group: 'Actions', run: (c) => WalkInMusic.to.play()),
+      _Hit(title: 'Fade out the music', subtitle: 'Walk-in music', icon: Icons.music_off_rounded, group: 'Actions', run: (c) => WalkInMusic.to.fadeOut(reason: 'the operator')),
+      _Hit(title: 'Projector fit…', subtitle: 'Corner pin, soft edges and flip for each screen', icon: Icons.crop_free_rounded, group: 'Actions', run: (c) => ProjectorFitDialog.open(c)),
       _Hit(title: 'Screens & overlays…', subtitle: 'Logo in the corner, social line, timer, test patterns', icon: Icons.picture_in_picture_alt_outlined, group: 'Actions', run: (c) => ScreensDialog.open(c)),
       _Hit(
         title: ScreenProps.to.testOn.value.isEmpty ? 'Test pattern on the screens' : 'Test pattern off',

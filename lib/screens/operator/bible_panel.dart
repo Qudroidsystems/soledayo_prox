@@ -15,6 +15,7 @@ import '../../services/file_chooser.dart';
 import '../../widgets/cockpit_widgets.dart';
 import '../../controllers/bible_style.dart';
 import '../../data/scripture_matcher.dart';
+import '../../data/cross_refs.dart';
 import '../../data/strongs.dart';
 import 'bible_popovers.dart';
 import 'theme_editor.dart';
@@ -700,7 +701,58 @@ class _BiblePanelState extends State<BiblePanel> {
           ]),
         ),
       ),
+      if (selected) _crossRefs(k, b, from, to ?? from),
     ]);
+  }
+
+  /// Under the selected verses: the verses most often linked to them (OpenBible.info), best first.
+  /// Click one to open it here; hover to read it.
+  Widget _crossRefs(Cockpit k, Bible b, int from, int to) {
+    if (!CrossRefs.loaded) {
+      CrossRefs.load().then((_) {
+        if (mounted) setState(() {});
+      });
+      return const SizedBox.shrink();
+    }
+    final list = CrossRefs.ofRange(_book, _chapter, from, to);
+    if (list.isEmpty) return const SizedBox.shrink();
+    String preview(CrossRef r) {
+      final vs = b.verses(r.ref);
+      final text = vs.take(3).map((v) => vs.length > 1 ? '${v.$1} ${v.$2}' : v.$2).join(' ');
+      return '${r.label}\n${text.length > 320 ? '${text.substring(0, 320)}…' : text}\n\n${CrossRefs.credit}';
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(children: [
+        Tooltip(
+          message: 'Related verses: the ones most often linked to this verse (${CrossRefs.credit})',
+          child: Text('RELATED', style: TextStyle(color: k.muted, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1)),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: SizedBox(
+            height: 28,
+            child: ListView(scrollDirection: Axis.horizontal, children: [
+              for (final r in list)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Tooltip(
+                    message: preview(r),
+                    waitDuration: const Duration(milliseconds: 350),
+                    child: ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(r.short, style: TextStyle(color: k.text, fontSize: 11.5)),
+                      onPressed: () => _setText(r.ref.label),
+                    ),
+                  ),
+                ),
+              Center(child: Text('  OpenBible.info · CC BY', style: TextStyle(color: k.muted, fontSize: 9.5))),
+            ]),
+          ),
+        ),
+      ]),
+    );
   }
 
   /// The KJV verse tagged with Strong's numbers, when they are switched on.

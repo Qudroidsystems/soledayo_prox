@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../core/fonts.dart';
 import '../data/backgrounds.dart';
 import '../data/models.dart';
+import '../data/motion_templates.dart';
 import '../data/slide_theme.dart';
 import '../services/media_store.dart';
 import '../services/video_tools.dart';
@@ -19,6 +20,8 @@ import 'name_tag.dart';
 import 'screen_message.dart';
 import 'verse_animation.dart';
 import 'video_layer.dart';
+import 'motion_template_view.dart';
+import 'web_page_layer.dart';
 import 'read_along_text.dart';
 import '../services/emphasis.dart';
 import 'word_study.dart';
@@ -259,6 +262,18 @@ class SlideView extends StatelessWidget {
 
   /// A picture or video from the media folder.
   Widget _media(String rel, String type, {required BoxFit fit, required bool foreground}) {
+    // A motion template: playing on the output windows, a still frame everywhere else.
+    if (type == 'mtpl') {
+      final m = MotionSpec.parse(rel);
+      if (m == null) return const ColoredBox(color: Colors.black);
+      return MotionTemplateView(key: ValueKey(rel), spec: m, still: thumbnail || !playVideo);
+    }
+    // A web page: opened on the output windows, a card everywhere else.
+    if (type == 'web') {
+      final w = WebSlide.parse(rel);
+      if (thumbnail || !playVideo) return WebPageCard(slide: w);
+      return WebPageLayer(key: ValueKey('web${w.url}'), slide: w);
+    }
     final path = MediaStore.pathOf(rel);
     if (path.isEmpty) return const ColoredBox(color: Colors.black);
     if (type == 'video') {

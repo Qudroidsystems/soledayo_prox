@@ -4,8 +4,11 @@ import 'package:get/get.dart';
 import '../../controllers/presenter.dart';
 import '../../core/cockpit.dart';
 import '../../core/fonts.dart';
+import '../../data/chords.dart';
 import '../../data/lyrics_tidy.dart';
 import '../../data/models.dart';
+import '../../services/connect_hub.dart';
+import '../../services/live_captions.dart';
 import '../../widgets/cockpit_widgets.dart';
 import '../../widgets/motion.dart';
 import '../../widgets/slide_view.dart';
@@ -60,6 +63,172 @@ class _SongEditorState extends State<SongEditor> {
     });
   }
   bool _saving = false;
+
+  /// The chart before a key change or a conversion, for "Undo".
+  (String, String)? _beforeChords;
+  String _chordNote = '';
+
+  void _keepForUndo() => _beforeChords = (_chords.text, _key.text);
+
+  /// Moves every chord in the chart, and the key, by [by] half steps.
+  void _transpose(int by) {
+    final from = _key.text.trim();
+    final to = from.isEmpty ? '' : Chords.transposeKey(from, by);
+    setState(() {
+      _keepForUndo();
+      _chords.text = Chords.transposeText(_chords.text, by, toKey: to);
+      if (to.isNotEmpty) _key.text = to;
+      _chordNote = to.isEmpty ? 'Chords moved ${by > 0 ? 'up' : 'down'} a half step. Fill in the key above so it can follow.' : 'Now in $to.';
+    });
+  }
+
+  /// A chart pasted with chords on the line above the words → [bracket] chords.
+  void _convertChart() {
+    final converted = Chords.fromChordsOverWords(_chords.text);
+    if (converted == _chords.text.trim()) {
+      setState(() => _chordNote = 'No chord lines above words found: the chart is already in [brackets].');
+      return;
+    }
+    setState(() {
+      _keepForUndo();
+      _chords.text = converted;
+      _chordNote = 'Chords put into the words. Check a line or two against the original.';
+    });
+  }
+
+  /// The lyrics filled from the chart's words (when the lyrics are still empty, or after asking).
+  Future<void> _lyricsFromChart() async {
+    final words = Chords.wordsOf(Chords.fromChordsOverWords(_chords.text));
+    if (words.isEmpty) return;
+    final hasLyrics = _lyrics.text.replaceAll(RegExp(r'\[[^\]]*\]'), '').trim().isNotEmpty;
+    if (hasLyrics) {
+      final k = Cockpit.of(context);
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          backgroundColor: k.panel,
+          title: Text('Replace the lyrics?', style: TextStyle(color: k.text)),
+          content: Text('The Primary lyrics will become the words of this chart.', style: TextStyle(color: k.muted)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Keep them')),
+            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Replace')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    setState(() {
+      _lyrics.text = words;
+      _chordNote = 'Lyrics filled from the chart (Primary tab).';
+    });
+  }
+
+  Widget _chordTools(Cockpit k) {
+    final key = _key.text.trim();
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(spacing: 4, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Text('Key${key.isEmpty ? '' : ' $key'}', style: TextStyle(color: k.text, fontWeight: FontWeight.w700, fontSize: 12)),
+          IconButton(tooltip: 'Down a half step', visualDensity: VisualDensity.compact, onPressed: () => _transpose(-1), icon: const Text('♭', style: TextStyle(fontSize: 18))),
+          IconButton(tooltip: 'Up a half step', visualDensity: VisualDensity.compact, onPressed: () => _transpose(1), icon: const Text('♯', style: TextStyle(fontSize: 16))),
+          if (key.isNotEmpty)
+            PopupMenuButton<String>(
+              tooltip: 'Change to a key',
+              onSelected: (to) => _transpose(Chords.distance(key, to)),
+              itemBuilder: (_) => [
+                for (final n in Chords.flatKey(key) ? Chords.flats : Chords.sharps)
+                  PopupMenuItem(value: key.endsWith('m') ? '${n}m' : n, child: Text(key.endsWith('m') ? '${n}m' : n)),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Text('Change key…', style: TextStyle(color: k.accent, fontSize: 12, fontWeight: FontWeight.w600)),
+              ),
+            ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: 'For charts pasted from a website or WhatsApp with the chords on the line above the words',
+            child: TextButton.icon(onPressed: _convertChart, icon: const Icon(Icons.vertical_align_bottom_rounded, size: 16), label: const Text('Chords above words → into the words')),
+          ),
+          TextButton.icon(onPressed: _lyricsFromChart, icon: const Icon(Icons.subject_rounded, size: 16), label: const Text('Fill lyrics from chart')),
+          if (_beforeChords != null)
+            TextButton.icon(
+              onPressed: () => setState(() {
+                _chords.text = _beforeChords!.$1;
+                _key.text = _beforeChords!.$2;
+                _beforeChords = null;
+                _chordNote = '';
+              }),
+              icon: const Icon(Icons.undo_rounded, size: 16),
+              label: const Text('Undo'),
+            ),
+        ]),
+        if (_chordNote.isNotEmpty) Text(_chordNote, style: TextStyle(color: k.muted, fontSize: 11.5)),
+      ]),
+    );
+  }
+
+  /// AI translation of the lyrics: busy, and the translation before it (for "Undo").
+  bool _translating = false;
+  String? _beforeTranslate;
+  String _translateNote = '';
+
+  /// Translates every part of the lyrics with the church server's AI help, line for line, into the
+  /// translation tab (same headings). The result is a draft: someone who speaks the language should read it.
+  Future<void> _aiTranslate() async {
+    final k = Cockpit.of(context);
+    if (!LiveCaptions.to.canTranslate) {
+      setState(() => _translateNote = 'Sign in to the church server (Account) to translate with AI.');
+      return;
+    }
+    final parts = Song.parseLyrics(_lyrics.text).where((x) => x.text.trim().isNotEmpty).toList();
+    if (parts.isEmpty) {
+      setState(() => _translateNote = 'Write or paste the lyrics first.');
+      return;
+    }
+    final lang = await showDialog<String>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        backgroundColor: k.panel,
+        title: Text('Translate the lyrics into', style: TextStyle(color: k.text)),
+        children: [
+          SizedBox(
+            width: 420,
+            child: Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final l in LiveCaptions.choices) ActionChip(label: Text(l), onPressed: () => Navigator.pop(d, l)),
+            ]),
+          ),
+        ].map((w) => Padding(padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6), child: w)).toList(),
+      ),
+    );
+    if (lang == null || !mounted) return;
+    setState(() {
+      _translating = true;
+      _translateNote = 'Translating into $lang…';
+    });
+    try {
+      final hub = ConnectHub.to;
+      final out = <String>[];
+      for (final part in parts) {
+        final lines = part.text.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+        var got = await hub.translate(lines, lang, kind: 'song');
+        // One line for one line, so the two languages line up on the slides.
+        if (got.length != lines.length) got = [for (var i = 0; i < lines.length; i++) i < got.length ? got[i] : ''];
+        out.add('[${part.label}]\n${got.map((l) => l.trim()).join('\n')}');
+      }
+      if (!mounted) return;
+      setState(() {
+        _beforeTranslate = _translation.text;
+        _translation.text = out.join('\n\n');
+        _lyricsTab = 'translation';
+        _translateNote = 'Translated into $lang. Ask someone who speaks $lang to read it through before Sunday.';
+      });
+    } catch (e) {
+      if (mounted) setState(() => _translateNote = 'Could not translate: ${'$e'.replaceFirst('Exception: ', '')}');
+    } finally {
+      if (mounted) setState(() => _translating = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -173,7 +342,7 @@ class _SongEditorState extends State<SongEditor> {
                     ]),
                     const SizedBox(height: 10),
                     Row(children: [
-                      SizedBox(width: 90, child: TextField(controller: _key, style: TextStyle(color: k.text), decoration: deco('Key', hint: 'G'))),
+                      SizedBox(width: 90, child: TextField(controller: _key, style: TextStyle(color: k.text), onChanged: (_) => setState(() {}), decoration: deco('Key', hint: 'G'))),
                       const SizedBox(width: 10),
                       SizedBox(width: 90, child: TextField(controller: _bpm, style: TextStyle(color: k.text), decoration: deco('Tempo', hint: '72'))),
                       const SizedBox(width: 10),
@@ -201,8 +370,30 @@ class _SongEditorState extends State<SongEditor> {
                           ),
                         ),
                       const Spacer(),
-                      if (_lyricsTab == 'translation')
+                      if (_lyricsTab == 'translation') ...[
                         Text('Same headings as the primary lyrics, line for line', style: TextStyle(color: k.muted, fontSize: 11)),
+                        if (_beforeTranslate != null)
+                          TextButton.icon(
+                            onPressed: () => setState(() {
+                              _translation.text = _beforeTranslate!;
+                              _beforeTranslate = null;
+                              _translateNote = '';
+                            }),
+                            icon: const Icon(Icons.undo_rounded, size: 16),
+                            label: const Text('Undo'),
+                          ),
+                      ],
+                      if (_lyricsTab != 'chords')
+                        Tooltip(
+                          message: 'Translates the lyrics line for line with the church server\'s AI help, into the Translation tab',
+                          child: TextButton.icon(
+                            onPressed: _translating ? null : _aiTranslate,
+                            icon: _translating
+                                ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                                : const Icon(Icons.translate_rounded, size: 16),
+                            label: const Text('Translate with AI'),
+                          ),
+                        ),
                       if (_lyricsTab == 'chords')
                         Text('Chords in brackets before the word: [G]Amazing [C]grace. Only the band sees them.', style: TextStyle(color: k.muted, fontSize: 11)),
                       if (_lyricsTab == 'primary') ...[
@@ -223,6 +414,8 @@ class _SongEditorState extends State<SongEditor> {
                         ),
                       ],
                     ]),
+                    if (_translateNote.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(_translateNote, style: TextStyle(color: k.muted, fontSize: 11.5))),
+                    if (_lyricsTab == 'chords') _chordTools(k),
                     const SizedBox(height: 8),
                     if (_lyricsTab == 'chords')
                       Expanded(

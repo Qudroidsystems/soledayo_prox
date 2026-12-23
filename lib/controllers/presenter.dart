@@ -1937,6 +1937,39 @@ class Presenter extends GetxService {
   /// Sends the full state again (after a feature changed what it adds to it).
   void resend() => _hub?.broadcast();
 
+  // =================================================================== rehearsal mode
+
+  /// Rehearsal mode: the congregation's screens (output windows, LED, NDI, rooms, the livestream and
+  /// follow-along pages) keep what they showed when it was turned on, while the console, the stage
+  /// display, the band view and phone remotes go on as usual. For training an operator, or rehearsing
+  /// with the band, without anything reaching the congregation.
+  final RxBool rehearsal = false.obs;
+  Map<String, dynamic>? _frozen;
+
+  /// What the congregation's screens get: the frozen state in rehearsal, else the live one.
+  Map<String, dynamic> audienceSnapshot() => _frozen ?? snapshot();
+
+  void startRehearsal() {
+    if (rehearsal.value) return;
+    if (!_may('live.control', 'rehearsal mode')) return;
+    _frozen = Map<String, dynamic>.from(jsonDecode(jsonEncode(snapshot())) as Map);
+    _hub?.audienceSnapshot = () => _frozen;
+    rehearsal.value = true;
+    _say('Rehearsal: the congregation’s screens are held');
+    _changed();
+  }
+
+  /// Leaves rehearsal. The screens then show what is live now, or, with [clearWords], only the background.
+  void endRehearsal({bool clearWords = false}) {
+    if (!rehearsal.value) return;
+    if (clearWords && !clearText.value) toggleClearText();
+    rehearsal.value = false;
+    _frozen = null;
+    _hub?.audienceSnapshot = null;
+    _say('Rehearsal over: the screens show the console again');
+    _changed();
+  }
+
   /// Sent to every output window, stage display and phone.
   Map<String, dynamic> snapshot() {
     final scripture = liveItem.value?.kind == ScheduleKind.scripture;

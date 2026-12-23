@@ -37,8 +37,14 @@ class FileChooser {
   /// On Windows / Linux one file is chosen and copied to a temporary folder first.
   static Future<List<String>> pickPaths({required List<String> extensions, required String prompt, bool multiple = true}) async {
     if (Platform.isMacOS) return _pickMacPaths(extensions, prompt, multiple: multiple);
-    final f = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: extensions);
-    if (f == null) return const [];
+    // Windows / Linux: the files where they are (videos can be gigabytes, so never copied).
+    final picked = multiple
+        ? await FilePicker.pickFiles(dialogTitle: prompt, type: FileType.custom, allowedExtensions: extensions)
+        : [?await FilePicker.pickFile(dialogTitle: prompt, type: FileType.custom, allowedExtensions: extensions)];
+    final direct = [for (final p in picked) ?p.path];
+    if (direct.length == picked.length) return direct;
+    if (picked.isEmpty) return const [];
+    final f = picked.first;
     final dir = await Directory.systemTemp.createTemp('prox_pick_');
     final safe = f.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
     final copy = File('${dir.path}${Platform.pathSeparator}$safe');

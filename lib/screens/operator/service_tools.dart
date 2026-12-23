@@ -3,6 +3,11 @@ import 'package:flutter/material.dart';
 
 import '../../core/cockpit.dart';
 import '../../widgets/motion.dart';
+import 'audience_dialog.dart';
+import 'motion_templates_dialog.dart';
+import 'sermon_outline_dialog.dart';
+import 'quote_cards_dialog.dart';
+import 'preflight_dialog.dart';
 import 'screens_dialog.dart';
 import 'captions_dialog.dart';
 import 'follow_dialog.dart';
@@ -32,6 +37,11 @@ class ServiceToolsDialog extends StatelessWidget {
   static Future<void> open(BuildContext context) => showSmoothDialog<void>(context: context, builder: (_) => const ServiceToolsDialog());
 
   static List<ServiceTool> get tools => [
+        ServiceTool(CupertinoIcons.checkmark_shield_fill, 'Ready for service?', 'Screens, media, microphone, internet, power: all checked', PreflightDialog.color, PreflightDialog.open),
+        ServiceTool(CupertinoIcons.doc_richtext, 'Sermon notes', 'Word, PDF or WhatsApp notes become slides, scriptures in place', SermonOutlineDialog.color, SermonOutlineDialog.open),
+        ServiceTool(CupertinoIcons.film, 'Motion templates', 'Animated welcome, offering, prayer, birthday and season screens', MotionTemplatesDialog.color, MotionTemplatesDialog.open),
+        ServiceTool(CupertinoIcons.person_3_fill, 'Audience', 'Questions, prayer requests and live polls from phones', AudienceDialog.color, AudienceDialog.open),
+        ServiceTool(CupertinoIcons.quote_bubble_fill, 'Quote cards', 'A line from the sermon as a picture for social media', QuoteCardsDialog.color, (c) => QuoteCardsDialog.open(c)),
         ServiceTool(CupertinoIcons.captions_bubble_fill, 'Live captions', 'Subtitles of the sermon, translated', CaptionsDialog.color, CaptionsDialog.open),
         ServiceTool(CupertinoIcons.qrcode_viewfinder, 'Follow along', 'A QR code for phones: verses, lyrics, notes', FollowDialog.color, FollowDialog.open),
         ServiceTool(CupertinoIcons.rectangle_on_rectangle, 'Screens & overlays', 'Logo in the corner, social line, timer, test patterns', ScreensDialog.color, ScreensDialog.open),

@@ -185,7 +185,7 @@ class Rooms extends GetxService {
 
   // ------------------------------------------------------------------ what each room's screens get
 
-  Map<String, dynamic> _base() => Map<String, dynamic>.from(jsonDecode(jsonEncode(Presenter.to.snapshot())) as Map);
+  Map<String, dynamic> _base() => Map<String, dynamic>.from(jsonDecode(jsonEncode(Presenter.to.audienceSnapshot())) as Map);
 
   /// What the screens of [r] get, from the main screens' state [base].
   Map<String, dynamic> stateFor(Room r, Map<String, dynamic> base) {

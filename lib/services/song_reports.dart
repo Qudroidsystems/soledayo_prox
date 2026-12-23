@@ -68,6 +68,7 @@ class SongReports extends GetxService {
 
   Future<void> _onSong(int? songId, String title) async {
     if (!counting.value) return;
+    if (Presenter.to.rehearsal.value) return; // songs sung in a rehearsal are not reported
     try {
       final db = LibraryDb.instance;
       final last = await db.lastUsage(title);

@@ -361,6 +361,33 @@ class _AnnouncementsDialogState extends State<AnnouncementsDialog> {
             SizedBox(width: 40, child: Text('${a.seconds.value} s', style: TextStyle(color: k.text))),
           ]),
           Row(children: [
+            Switch(value: a.animated.value, activeThumbColor: ChurchColors.announcements, onChanged: (v) {
+              a.animated.value = v;
+              a.save();
+            }),
+            Text('Animated slides', style: TextStyle(color: k.text)),
+            const SizedBox(width: 12),
+            if (a.animated.value)
+              DropdownButton<String>(
+                value: a.motionId.value,
+                underline: const SizedBox.shrink(),
+                dropdownColor: k.panel,
+                style: TextStyle(color: k.text, fontSize: 13),
+                items: [for (final e in Announcements.motionLooks.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+                onChanged: (v) {
+                  if (v == null) return;
+                  a.motionId.value = v;
+                  a.save();
+                },
+              ),
+          ]),
+          if (a.animated.value)
+            Padding(
+              padding: const EdgeInsets.only(left: 8, bottom: 6),
+              child: Text('Each announcement comes in with moving words and background (Tools › Motion templates style). Ones with a picture stay as cards.',
+                  style: TextStyle(color: k.muted, fontSize: 11.5)),
+            ),
+          Row(children: [
             Switch(value: a.showCountdown.value, activeThumbColor: ChurchColors.announcements, onChanged: (v) {
               a.showCountdown.value = v;
               a.save();

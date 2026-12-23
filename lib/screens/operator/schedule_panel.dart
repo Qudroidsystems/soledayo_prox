@@ -1,9 +1,13 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../controllers/presenter.dart';
 import '../../services/collab_sync.dart';
 import '../../services/operator_link.dart';
+import '../../services/file_chooser.dart';
+import '../../services/service_package.dart';
 import '../../services/service_templates.dart';
 import '../../core/cockpit.dart';
 import '../../core/fonts.dart';
@@ -11,6 +15,9 @@ import '../../data/models.dart';
 import '../../services/library_db.dart';
 import '../../widgets/cockpit_widgets.dart';
 import '../../widgets/motion.dart';
+import 'motion_templates_dialog.dart';
+import 'sermon_outline_dialog.dart';
+import 'web_page_dialog.dart';
 
 /// Middle column: tonight's service, in order. Drag to reorder; click to view; double-click to go live.
 class SchedulePanel extends StatelessWidget {
@@ -44,6 +51,16 @@ class SchedulePanel extends StatelessWidget {
               CollabSync.to.setFollow(!CollabSync.to.followMain.value);
             case 'takeover':
               _confirmTakeOver(context);
+            case 'web':
+              WebPageDialog.open(context);
+            case 'motion':
+              MotionTemplatesDialog.open(context);
+            case 'notes':
+              SermonOutlineDialog.open(context);
+            case 'pkg_save':
+              _savePackage(context);
+            case 'pkg_open':
+              _openPackage(context);
           }
         },
         itemBuilder: (_) => [
@@ -61,6 +78,13 @@ class SchedulePanel extends StatelessWidget {
           const PopupMenuDivider(),
           PopupMenuItem(value: 'template', child: Text('New from a template…', style: TextStyle(color: k.text))),
           PopupMenuItem(value: 'save_template', child: Text('Save as a template…', style: TextStyle(color: k.text))),
+          const PopupMenuDivider(),
+          PopupMenuItem(value: 'notes', child: Text('Add sermon notes…', style: TextStyle(color: k.text))),
+          PopupMenuItem(value: 'motion', child: Text('Add a motion template…', style: TextStyle(color: k.text))),
+          PopupMenuItem(value: 'web', child: Text('Add a web page…', style: TextStyle(color: k.text))),
+          const PopupMenuDivider(),
+          PopupMenuItem(value: 'pkg_save', child: Text('Save as a service package…', style: TextStyle(color: k.text))),
+          PopupMenuItem(value: 'pkg_open', child: Text('Open a service package…', style: TextStyle(color: k.text))),
         ],
       ),
       child: Expanded(
@@ -116,6 +140,71 @@ class SchedulePanel extends StatelessWidget {
           const SizedBox(height: 6),
           Text('Drag ⠿ to reorder · double-click to go live', textAlign: TextAlign.center, style: AppFonts.label(k.muted, size: 10)),
         ]),
+      ),
+    );
+  }
+
+  /// The whole service in one file: schedule, songs and media, for another laptop.
+  static Future<void> _savePackage(BuildContext context) async {
+    final p = Presenter.to;
+    if (p.schedule.isEmpty) {
+      p.say('The schedule is empty');
+      return;
+    }
+    final safe = p.serviceName.value.replaceAll(RegExp(r'[^\w .\-]'), '').trim();
+    final path = await FileChooser.save(
+      name: '${safe.isEmpty ? 'Service' : safe}.${ServicePackage.extension}',
+      bytes: Uint8List(0),
+      prompt: 'Save the service package',
+    );
+    if (path == null || !context.mounted) return;
+    final status = ValueNotifier('Starting…');
+    final done = ValueNotifier<String?>(null);
+    _progressDialog(context, 'Saving the service package', status, done);
+    final err = await ServicePackage.export(path, progress: (m) => status.value = m);
+    done.value = err.isEmpty ? 'Saved. Copy the file to the other laptop and open it there (Schedule ⋯ › Open a service package).' : err;
+  }
+
+  static Future<void> _openPackage(BuildContext context) async {
+    final paths = await FileChooser.pickPaths(extensions: [ServicePackage.extension, 'zip'], prompt: 'Open a service package');
+    if (paths.isEmpty || !context.mounted) return;
+    final status = ValueNotifier('Starting…');
+    final done = ValueNotifier<String?>(null);
+    _progressDialog(context, 'Opening the service package', status, done);
+    final r = await ServicePackage.open(paths.first, progress: (m) => status.value = m);
+    done.value = !r.ok
+        ? r.error
+        : [
+            'Opened: ${r.items} item${r.items == 1 ? '' : 's'}.',
+            if (r.songsAdded > 0) '${r.songsAdded} song${r.songsAdded == 1 ? '' : 's'} added to the library.',
+            if (r.songsKept > 0) '${r.songsKept} already in the library (the library’s copy is used).',
+            if (r.media > 0) '${r.media} media file${r.media == 1 ? '' : 's'} copied.',
+            if (r.missing.isNotEmpty) 'Not in the package (missing on the laptop that made it): ${r.missing.join(', ')}.',
+          ].join(' ');
+  }
+
+  static void _progressDialog(BuildContext context, String title, ValueNotifier<String> status, ValueNotifier<String?> done) {
+    final k = Cockpit.of(context);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (d) => ValueListenableBuilder<String?>(
+        valueListenable: done,
+        builder: (_, result, _) => AlertDialog(
+          backgroundColor: k.panel,
+          title: Text(title, style: TextStyle(color: k.text)),
+          content: SizedBox(
+            width: 420,
+            child: result == null
+                ? Row(children: [
+                    const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                    const SizedBox(width: 12),
+                    Expanded(child: ValueListenableBuilder<String>(valueListenable: status, builder: (_, s, _) => Text(s, style: TextStyle(color: k.muted)))),
+                  ])
+                : Text(result, style: TextStyle(color: k.text)),
+          ),
+          actions: [if (result != null) FilledButton(onPressed: () => Navigator.pop(d), child: const Text('OK'))],
+        ),
       ),
     );
   }

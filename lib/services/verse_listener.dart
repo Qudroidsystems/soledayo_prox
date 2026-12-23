@@ -13,6 +13,7 @@ import '../data/scripture_matcher.dart';
 import '../data/strongs.dart';
 import '../data/verse_detector.dart';
 import 'deepgram_transcriber.dart';
+import 'whisper_transcriber.dart';
 import 'mac_speech.dart';
 
 /// Listens to the preacher through the laptop's microphone (or the sound desk feed) and suggests
@@ -28,13 +29,17 @@ class VerseListener extends GetxService {
 
   final RxBool listening = false.obs;
 
-  /// 'local' (the computer's own speech recognition, works offline) or 'deepgram' (cloud, more accurate).
+  /// 'local' (the computer's own speech recognition), 'whisper' (offline, on Mac and Windows) or 'deepgram' (cloud).
   final RxString engine = Store.transcribeEngine.obs;
 
   /// Input level 0–1 while listening (the signal meter).
   final RxDouble level = 0.0.obs;
 
   DeepgramTranscriber? _cloud;
+  WhisperTranscriber? _whisper;
+
+  /// "Starting Whisper…" while the offline engine loads its model ('' otherwise).
+  final RxString starting = ''.obs;
 
   Future<void> setEngine(String v) async {
     final was = listening.value;
@@ -186,7 +191,7 @@ class VerseListener extends GetxService {
     if (tool != null) {
       CrashLog.note('Local speech blocked: launched from $tool');
       error.value = 'Local speech recognition cannot start while SoleXpro runs from $tool: macOS would close the app. '
-          'Open SoleXpro from Finder or the Dock, or switch to Deepgram in Settings › Transcription.';
+          'Open SoleXpro from Finder or the Dock, or switch to Whisper or Deepgram in Settings › Transcription.';
       return false;
     }
     if (Platform.isMacOS) return _initMac();
@@ -253,6 +258,26 @@ class VerseListener extends GetxService {
     if (b != null) Future<void>.delayed(const Duration(milliseconds: 50), () => ScriptureMatcher.warm(b));
     if (Strongs.loaded == null) Strongs.load().ignore();
     CrashLog.note('Listen start (${engine.value})');
+    if (engine.value == 'whisper') {
+      _wanted = true;
+      final w = _whisper = WhisperTranscriber(
+        onWords: (t, fin) => handleWords(t, isFinal: fin),
+        onError: (m) => error.value = m,
+        onLevel: (v) => level.value = v,
+        onStatus: (s) => starting.value = s,
+        onClosed: () {
+          if (_wanted && engine.value == 'whisper') Future<void>.delayed(const Duration(seconds: 2), () => _wanted ? _restartWhisper() : null);
+        },
+      );
+      final ok = await w.start(language: Store.transcribeLanguage, deviceId: Store.micDevice);
+      listening.value = ok && _wanted;
+      if (!ok) {
+        _wanted = false;
+        _whisper = null;
+        w.dispose();
+      }
+      return;
+    }
     if (engine.value == 'deepgram') {
       _wanted = true;
       final c = _cloud = DeepgramTranscriber(
@@ -274,6 +299,13 @@ class VerseListener extends GetxService {
     await _listen();
   }
 
+  Future<void> _restartWhisper() async {
+    _whisper?.dispose();
+    _whisper = null;
+    listening.value = false;
+    await start();
+  }
+
   Future<void> _restartCloud() async {
     await _cloud?.stop();
     _cloud = null;
@@ -285,6 +317,13 @@ class VerseListener extends GetxService {
     _wanted = false;
     listening.value = false;
     level.value = 0;
+    starting.value = '';
+    final w = _whisper;
+    _whisper = null;
+    if (w != null) {
+      w.dispose();
+      return;
+    }
     final c = _cloud;
     _cloud = null;
     if (c != null) {

@@ -48,9 +48,14 @@ class Store {
   static bool get ndiOn => _box.read<bool>('ndi_on') ?? false;
   static Future<void> setNdiOn(bool v) => _box.write('ndi_on', v);
 
-  /// Transcription: 'local' (the computer's own speech recognition) or 'deepgram' (cloud).
+  /// Transcription: 'local' (the computer's own speech recognition), 'whisper' (offline, whisper.cpp) or 'deepgram' (cloud).
   static String get transcribeEngine => _box.read<String>('transcribe_engine') ?? 'local';
   static Future<void> setTranscribeEngine(String v) => _box.write('transcribe_engine', v);
+  /// Whisper (offline): whisper-server's path and the model file ('' = found by themselves).
+  static String get whisperServer => _box.read<String>('whisper_server') ?? '';
+  static Future<void> setWhisperServer(String v) => _box.write('whisper_server', v.trim());
+  static String get whisperModel => _box.read<String>('whisper_model') ?? '';
+  static Future<void> setWhisperModel(String v) => _box.write('whisper_model', v.trim());
   static String get deepgramKey => _box.read<String>('deepgram_key') ?? '';
   static Future<void> setDeepgramKey(String v) => _box.write('deepgram_key', v.trim());
   static String get deepgramModel => _box.read<String>('deepgram_model') ?? 'nova-3';

@@ -80,6 +80,16 @@ class HubServer {
   /// Current PIN for phones.
   String Function() pin;
 
+  /// Rehearsal mode: what the congregation's screens keep showing (null = the live state, as usual).
+  /// Audience screens are the output windows, LED and NDI outputs, and browser pages that face the
+  /// congregation; the stage display, band view, phone remotes and other operators follow the rehearsal.
+  Map<String, dynamic>? Function()? audienceSnapshot;
+
+  static const _rehearsalFollowers = {'Band view'};
+
+  bool isAudience(HubClient c) =>
+      c.role == 'output' || c.role == 'led' || c.role == 'ndi' || (c.role == 'viewer' && !_rehearsalFollowers.contains(c.name));
+
   /// The full state to send (live slide + what the phone needs).
   final Map<String, dynamic> Function() snapshot;
 
@@ -294,7 +304,8 @@ class HubServer {
           Future<void>.delayed(const Duration(milliseconds: 300), () => c.ws?.close());
           return;
         }
-        c.send(jsonEncode({'type': 'state', ...snapshot(), if (c.role == 'operator' && operatorExtra != null) 'op': operatorExtra!()}));
+        final frozen = isAudience(c) ? audienceSnapshot?.call() : null;
+        c.send(jsonEncode({'type': 'state', ...(frozen ?? snapshot()), if (c.role == 'operator' && operatorExtra != null) 'op': operatorExtra!()}));
         onClientsChanged?.call(clients);
       case 'cmd':
         if (c.canControl) onCommand(msg, c);
@@ -312,12 +323,16 @@ class HubServer {
     if (_clients.isEmpty) return;
     final snap = snapshot();
     final json = jsonEncode({'type': 'state', ...snap});
+    final frozen = audienceSnapshot?.call();
+    final frozenJson = frozen == null ? null : jsonEncode({'type': 'state', ...frozen});
     String? opJson;
     for (final c in _clients.values) {
       if (c.role == 'operator') {
         if (!c.canControl) continue;
         opJson ??= jsonEncode({'type': 'state', ...snap, if (operatorExtra != null) 'op': operatorExtra!()});
         c.send(opJson);
+      } else if (frozenJson != null && isAudience(c)) {
+        c.send(frozenJson);
       } else if (c.role != 'remote' || c.canControl) {
         c.send(json);
       }

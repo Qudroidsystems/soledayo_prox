@@ -8,6 +8,7 @@ import 'package:get/get.dart';
 import '../../controllers/presenter.dart';
 import '../../core/cockpit.dart';
 import '../../services/hardware_control.dart';
+import '../../services/osc_control.dart';
 import '../../widgets/cockpit_widgets.dart';
 import 'captions_dialog.dart' show hubUrl;
 import 'feature_kit.dart';
@@ -51,7 +52,7 @@ class _ControllersDialogState extends State<ControllersDialog> {
     return FeatureDialog(
       icon: CupertinoIcons.slider_horizontal_3,
       title: 'Controllers',
-      subtitle: 'Presentation clickers, Stream Deck, MIDI pads and foot pedals',
+      subtitle: 'Presentation clickers, Stream Deck, MIDI pads, foot pedals and OSC',
       color: color,
       width: 720,
       child: Obx(() {
@@ -63,6 +64,7 @@ class _ControllersDialogState extends State<ControllersDialog> {
               ('keys', 'Clickers and keys', CupertinoIcons.keyboard),
               ('deck', 'Stream Deck', CupertinoIcons.square_grid_3x2),
               ('midi', 'MIDI and game pads', CupertinoIcons.music_note_list),
+              ('osc', 'OSC', CupertinoIcons.antenna_radiowaves_left_right),
             ])
               Padding(
                 padding: const EdgeInsets.only(right: 6),
@@ -79,6 +81,7 @@ class _ControllersDialogState extends State<ControllersDialog> {
               child: switch (_tab) {
                 'deck' => _deck(k, pin),
                 'midi' => _midi(k),
+                'osc' => const _OscTab(key: ValueKey('osc')),
                 _ => _keys(k, h, learning),
               },
             ),
@@ -169,4 +172,146 @@ class _ControllersDialogState extends State<ControllersDialog> {
             ]),
           ),
       ]);
+}
+
+/// OSC: lighting and sound desks, TouchOSC, QLab and Companion drive SoleXpro, and hear what is live.
+class _OscTab extends StatefulWidget {
+  const _OscTab({super.key});
+
+  @override
+  State<_OscTab> createState() => _OscTabState();
+}
+
+class _OscTabState extends State<_OscTab> {
+  final o = OscControl.to;
+  late final _port = TextEditingController(text: '${o.port.value}');
+  late final _allow = TextEditingController(text: o.allowFrom.value);
+  late final _fbHost = TextEditingController(text: o.feedbackHost.value);
+  late final _fbPort = TextEditingController(text: '${o.feedbackPort.value}');
+  final _testAddr = TextEditingController(text: '/eos/cue/1/fire');
+  final _testArgs = TextEditingController();
+  List<String> _ips = const [];
+  String _testResult = '';
+
+  @override
+  void initState() {
+    super.initState();
+    NetworkInterface.list(type: InternetAddressType.IPv4).then((list) {
+      if (!mounted) return;
+      setState(() => _ips = [for (final n in list) for (final a in n.addresses) if (!a.isLoopback) a.address]);
+    }).catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_port, _allow, _fbHost, _fbPort, _testAddr, _testArgs]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _saveFeedback() {
+    o.feedbackHost.value = _fbHost.text.trim();
+    o.feedbackPort.value = (int.tryParse(_fbPort.text.trim()) ?? 9030).clamp(1, 65535);
+    o.save();
+    o.resendFeedback();
+  }
+
+  bool get _mayChange => Presenter.to.may('screens.setup', 'setting up OSC');
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    const color = ControllersDialog.color;
+    Widget field(TextEditingController c, String label, {String? hint, double? width, VoidCallback? done}) {
+      final f = TextField(
+        controller: c,
+        decoration: InputDecoration(isDense: true, labelText: label, hintText: hint),
+        onSubmitted: (_) => done?.call(),
+        onTapOutside: (_) => done?.call(),
+      );
+      return width == null ? Expanded(child: f) : SizedBox(width: width, child: f);
+    }
+
+    return Obx(() => ListView(children: [
+          Text('Open Sound Control lets lighting and sound desks, TouchOSC, QLab and Bitfocus Companion press SoleXpro’s buttons, '
+              'and hear what is live. Cues can send OSC too (the “Send OSC” step), so one cue changes the slides and the lights together.',
+              style: TextStyle(color: k.muted, fontSize: 12.5)),
+          const SizedBox(height: 8),
+          Row(children: [
+            Switch(
+              value: o.enabled.value,
+              onChanged: (v) {
+                if (_mayChange) o.setEnabled(v);
+              },
+            ),
+            const SizedBox(width: 6),
+            Expanded(child: Text(o.status.value, style: TextStyle(color: o.status.value.startsWith('Listening') ? k.green : k.muted, fontSize: 13, fontWeight: FontWeight.w600))),
+            field(_port, 'Port', width: 90, done: () {
+              final p = int.tryParse(_port.text.trim());
+              if (p != null && p != o.port.value && _mayChange) o.setPort(p);
+            }),
+          ]),
+          if (_ips.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: SelectableText('Send to: ${_ips.map((ip) => '$ip : ${o.port.value}').join('   or   ')}', style: TextStyle(color: k.text, fontSize: 12.5)),
+            ),
+          const SizedBox(height: 8),
+          Row(children: [
+            field(_allow, 'Only accept from (optional)', hint: '192.168.1.40, 192.168.1.41', done: () {
+              o.allowFrom.value = _allow.text.trim();
+              o.save();
+            }),
+          ]),
+          Text('Empty: any device on the church network. Devices on the internet are never accepted.', style: TextStyle(color: k.muted, fontSize: 11.5)),
+          FSection('Tell a desk what is live', color: k.accent),
+          Row(children: [
+            field(_fbHost, 'Send feedback to', hint: '192.168.1.40 (empty: off)', done: _saveFeedback),
+            const SizedBox(width: 8),
+            field(_fbPort, 'Port', width: 90, done: _saveFeedback),
+          ]),
+          Text('Sends /xpro/live (title), /xpro/slide, /xpro/slides, /xpro/black, /xpro/logo and /xpro/clear when they change.', style: TextStyle(color: k.muted, fontSize: 11.5)),
+          FSection('Try sending', color: k.accent),
+          Row(children: [
+            field(_testAddr, 'Address', hint: '/eos/cue/1/fire'),
+            const SizedBox(width: 8),
+            field(_testArgs, 'Values (optional)', hint: '1  or  "text"', width: 140),
+            const SizedBox(width: 8),
+            CButton('Send', height: 32, color: color, onPressed: () async {
+              final host = _fbHost.text.trim();
+              final port = int.tryParse(_fbPort.text.trim()) ?? 0;
+              if (host.isEmpty) {
+                setState(() => _testResult = 'Fill in “Send feedback to” first: tests go to that address.');
+                return;
+              }
+              final ok = await o.send(host, port, _testAddr.text.trim(), OscControl.parseArgs(_testArgs.text));
+              if (mounted) setState(() => _testResult = ok ? 'Sent to $host:$port' : 'Could not send to $host:$port');
+            }),
+          ]),
+          if (_testResult.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(_testResult, style: TextStyle(color: k.muted, fontSize: 12))),
+          FSection('SoleXpro understands', color: k.accent),
+          for (final (addr, what) in const [
+            ('/xpro/next   /xpro/prev', 'next and previous slide'),
+            ('/xpro/black   /xpro/logo   /xpro/clear', 'and every action in Clickers and keys, by the id in its Stream Deck link'),
+            ('/xpro/item 3', 'schedule item 3 live'),
+            ('/xpro/slide 2', 'slide 2 of what is live'),
+            ('/xpro/cue "Sermon"   /xpro/cue 2', 'a cue by name, or its number in the Cues panel'),
+            ('/xpro/message "Text"', 'a message on the screen'),
+            ('/xpro/ping', 'answers /xpro/pong'),
+          ])
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizedBox(width: 290, child: SelectableText(addr, style: TextStyle(color: k.text, fontSize: 12.5, fontFamily: 'Menlo'))),
+                Expanded(child: Text(what, style: TextStyle(color: k.muted, fontSize: 12.5))),
+              ]),
+            ),
+          Text('Buttons that send 1 when pressed and 0 when let go work as they are: the 0 is ignored.', style: TextStyle(color: k.muted, fontSize: 11.5)),
+          if (o.recent.isNotEmpty) ...[
+            FSection('Last received', color: k.accent),
+            for (final r in o.recent) Text(r, style: TextStyle(color: k.text, fontSize: 12, fontFamily: 'Menlo')),
+          ],
+        ]));
+  }
 }

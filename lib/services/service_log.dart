@@ -91,6 +91,7 @@ class ServiceLog extends GetxService {
     final item = p.liveItem.value;
     final slide = p.currentSlide;
     if (item == null || slide == null || p.liveSlide.value < 0) return;
+    if (p.rehearsal.value) return; // a rehearsal is not part of the service's record
     final key = '${item.id}#${p.liveSlide.value}';
     if (key == _lastKey) return;
     _lastKey = key;

@@ -7,6 +7,7 @@ import 'package:get_storage/get_storage.dart';
 import '../controllers/account.dart';
 import '../controllers/presenter.dart';
 import '../data/models.dart';
+import '../data/motion_templates.dart';
 import 'activity_log.dart';
 import 'card_painter.dart';
 
@@ -101,6 +102,24 @@ class Announcements extends GetxService {
   final RxBool birthdays = true.obs;
   final RxInt birthdayScheme = 1.obs;
 
+  /// Each announcement as an animated motion template (words coming in, a moving background) instead
+  /// of a still card. Announcements with a picture keep their card.
+  final RxBool animated = true.obs;
+
+  /// The motion template whose movement the animated slides use.
+  final RxString motionId = 'announcements'.obs;
+
+  /// Templates offered for the loop's look.
+  static const motionLooks = {
+    'announcements': 'Flowing lines',
+    'welcome': 'Soft glow',
+    'offering': 'Rising gold',
+    'worship': 'Light rays',
+    'word': 'Halo rings',
+    'christmas': 'Night sky',
+    'new-month': 'Confetti',
+  };
+
   final RxBool running = false.obs;
   final RxBool building = false.obs;
   final RxInt slideCount = 0.obs;
@@ -136,6 +155,8 @@ class Announcements extends GetxService {
     atEnd.value = '${j['end'] ?? 'logo'}';
     birthdays.value = j['bd'] != false;
     birthdayScheme.value = (j['bds'] as num?)?.toInt() ?? 1;
+    animated.value = j['anim'] != false;
+    motionId.value = motionLooks.containsKey('${j['look']}') ? '${j['look']}' : 'announcements';
   }
 
   Map<String, dynamic> toJson() => {
@@ -149,6 +170,8 @@ class Announcements extends GetxService {
         'end': atEnd.value,
         'bd': birthdays.value,
         'bds': birthdayScheme.value,
+        'anim': animated.value,
+        'look': motionId.value,
       };
 
   void save() {
@@ -218,13 +241,43 @@ class Announcements extends GetxService {
     building.value = true;
     try {
       final pages = <String>[];
+      final slides = <SlideData>[];
       for (var i = 0; i < list.length; i++) {
-        pages.add(await CardPainter.save(list[i], 'loop$i'));
+        final spec = list[i];
+        if (animated.value && spec.picture.isEmpty) {
+          // Animated: the announcement as a motion template; birthdays get confetti, anniversaries a glow.
+          final id = spec.kicker.startsWith('Happy birthday')
+              ? 'birthday'
+              : spec.kicker.startsWith('Happy anniversary')
+                  ? 'wedding'
+                  : motionId.value;
+          final m = MotionSpec(
+            id: id,
+            kicker: spec.kicker,
+            title: spec.title,
+            subtitle: spec.body,
+            line: '',
+            church: _box.read<String>('motion_church') ?? '',
+            palette: spec.scheme % MotionPalette.all.length,
+          );
+          slides.add(SlideData(group: spec.title, text: '', media: m.media, mediaType: 'mtpl'));
+          pages.add('');
+        } else {
+          final rel = await CardPainter.save(spec, 'loop$i');
+          pages.add(rel);
+          slides.add(SlideData(group: 'Slide ${i + 1}', text: '', media: rel, mediaType: 'image'));
+        }
       }
       for (var i = 0; i < list.length; i++) {
-        unawaited(CardPainter.tidy('loop$i', keep: pages[i]));
+        if (pages[i].isNotEmpty) unawaited(CardPainter.tidy('loop$i', keep: pages[i]));
       }
-      final item = ScheduleItem.presentation(name: 'Announcements', pages: pages);
+      final item = ScheduleItem(
+        id: ScheduleItem.newId(),
+        kind: ScheduleKind.presentation,
+        title: 'Announcements',
+        subtitle: '${slides.length} slide${slides.length == 1 ? '' : 's'}${animated.value ? ' · animated' : ''}',
+        slides: slides,
+      );
       _itemId = item.id;
       final p = Presenter.to;
       p.goLive(item, 0);

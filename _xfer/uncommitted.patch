@@ -1,0 +1,3036 @@
+diff --git a/lib/controllers/account.dart b/lib/controllers/account.dart
+index dafb45b..d9b6b3d 100644
+--- a/lib/controllers/account.dart
++++ b/lib/controllers/account.dart
+@@ -103,6 +103,11 @@ class Account extends GetxService {
+     'backup.manage': 'settings.manage',
+     'team.manage': 'users.manage',
+     'activity.view': 'audit.view',
++    'cues.run': 'live.control',
++    'cues.edit': 'live.control',
++    'slides.design': 'media.manage',
++    'voice.control': 'live.control',
++    'screens.setup': 'outputs.manage',
+   };
+ 
+   bool _granted(String perm) {
+diff --git a/lib/controllers/dock.dart b/lib/controllers/dock.dart
+index 49ccbc6..8468250 100644
+--- a/lib/controllers/dock.dart
++++ b/lib/controllers/dock.dart
+@@ -14,23 +14,41 @@ class DockPanelInfo {
+   final String description;
+ }
+ 
+-/// One place on the console that holds panels as tabs. The console has two rows of slots.
+-class DockSlot {
+-  DockSlot({required this.id, required this.row, required this.flex, List<String>? panels, this.active = 0, this.collapsed = false})
+-      : panels = panels ?? <String>[];
++/// Where a dragged panel lands on a place: in the middle it joins the place as a tab;
++/// on an edge the place splits and the panel gets a new place on that side.
++enum DockZone { center, left, right, top, bottom }
++
++/// A part of the console layout: either a place that holds panels as tabs ([DockSlot]),
++/// or a split that lays its parts side by side or one above the other ([DockSplit]).
++/// Splits can hold splits, so the console can take any shape.
++sealed class DockNode {
++  DockNode({required this.id, this.flex = 1});
+ 
+   final String id;
+-  final int row; // 0 = top row, 1 = bottom row
+-  double flex; // share of the row's width
++
++  /// Share of the parent split's length.
++  double flex;
++
++  Map<String, dynamic> toJson();
++
++  static DockNode fromJson(Map<String, dynamic> j) => j['type'] == 'split' ? DockSplit.fromJson(j) : DockSlot.fromJson(j);
++}
++
++/// One place on the console that holds panels as tabs.
++class DockSlot extends DockNode {
++  DockSlot({required super.id, super.flex, List<String>? panels, this.active = 0, this.collapsed = false}) : panels = panels ?? <String>[];
++
+   final List<String> panels;
+   int active; // index of the tab in front
+   bool collapsed; // only the header shows
+ 
+-  Map<String, dynamic> toJson() => {'id': id, 'row': row, 'flex': flex, 'panels': panels, 'active': active, 'collapsed': collapsed};
++  String get activePanel => panels[active.clamp(0, panels.length - 1)];
++
++  @override
++  Map<String, dynamic> toJson() => {'type': 'slot', 'id': id, 'flex': flex, 'panels': panels, 'active': active, 'collapsed': collapsed};
+ 
+   static DockSlot fromJson(Map<String, dynamic> j) => DockSlot(
+         id: '${j['id']}',
+-        row: (j['row'] as num?)?.toInt() ?? 0,
+         flex: (j['flex'] as num?)?.toDouble() ?? 1,
+         panels: [for (final p in (j['panels'] as List? ?? const [])) '$p'],
+         active: (j['active'] as num?)?.toInt() ?? 0,
+@@ -38,16 +56,46 @@ class DockSlot {
+       );
+ }
+ 
++/// Parts laid side by side ([Axis.horizontal]) or one above the other ([Axis.vertical]).
++class DockSplit extends DockNode {
++  DockSplit({required super.id, super.flex, required this.axis, List<DockNode>? children}) : children = children ?? <DockNode>[];
++
++  Axis axis;
++  final List<DockNode> children;
++
++  @override
++  Map<String, dynamic> toJson() => {
++        'type': 'split',
++        'id': id,
++        'flex': flex,
++        'axis': axis == Axis.horizontal ? 'h' : 'v',
++        'children': [for (final c in children) c.toJson()],
++      };
++
++  static DockSplit fromJson(Map<String, dynamic> j) => DockSplit(
++        id: '${j['id']}',
++        flex: (j['flex'] as num?)?.toDouble() ?? 1,
++        axis: j['axis'] == 'v' ? Axis.vertical : Axis.horizontal,
++        children: [for (final c in (j['children'] as List? ?? const [])) DockNode.fromJson(Map<String, dynamic>.from(c as Map))],
++      );
++}
++
+ /// The dock: which panels are on the console, where they sit, and whether the layout is locked.
+ ///
++///  - Drag a panel's tab onto another place to add it there as a tab, or onto a place's edge
++///    to split that place and give the panel its own place on that side. Drop it on the rim of the
++///    console for a full-height column or a full-width row.
++///  - Drag a tab along a header to change the order of the tabs.
++///  - Drag the lines between places to resize them.
++///  - Double-click a header (or its ⤢ button) to fill the console with that place; again to go back.
+ ///  - The DOCKS menu in the top bar lists every panel with a tick; untick to hide, tick to bring it back.
+-///  - Each panel's ☰ menu hides it or moves it to another place; tabs in a header switch between panels.
+ ///  - The lock stops panels being hidden, moved or resized by accident during the service.
+ /// The layout is kept on this laptop.
+ class DockController extends GetxController {
+   static DockController get to => Get.isRegistered<DockController>() ? Get.find() : Get.put(DockController(), permanent: true);
+ 
+-  static const _key = 'dock_layout_v1';
++  static const _key = 'dock_layout_v2';
++  static const _oldKey = 'dock_layout_v1';
+   static final GetStorage _box = GetStorage();
+ 
+   /// Every panel, in the order the DOCKS menu lists them.
+@@ -64,104 +112,269 @@ class DockController extends GetxController {
+     DockPanelInfo('detect', 'Live detection', Icons.hearing_outlined, description: 'Verses, songs and Greek or Hebrew words heard live'),
+     DockPanelInfo('media', 'Media', Icons.perm_media_outlined, description: 'Pictures and videos'),
+     DockPanelInfo('queue', 'Queue', Icons.queue_music_rounded, description: 'The service order and setlists'),
++    DockPanelInfo('cues', 'Cues', Icons.bolt_rounded, description: 'One-click cues that do several things at once'),
++    DockPanelInfo('points', 'Sermon points', Icons.format_list_numbered_rounded, description: 'Points heard in the sermon, ready to show'),
+   ];
+ 
+   static DockPanelInfo info(String id) => panels.firstWhere((p) => p.id == id, orElse: () => DockPanelInfo(id, id, Icons.crop_square));
+ 
+-  /// The first layout, like the reference: transcript · Bible/Songs · Output on top;
+-  /// Announce · Slides/Live · Media · Queue below.
+-  static List<DockSlot> defaultLayout() => [
+-        DockSlot(id: 'a', row: 0, flex: 22, panels: ['transcript']),
+-        DockSlot(id: 'b', row: 0, flex: 40, panels: ['bible', 'songs', 'presentations']),
+-        DockSlot(id: 'c', row: 0, flex: 38, panels: ['output', 'preview']),
+-        DockSlot(id: 'd', row: 1, flex: 19, panels: ['announce']),
+-        DockSlot(id: 'e', row: 1, flex: 26, panels: ['slides', 'detect']),
+-        DockSlot(id: 'h', row: 1, flex: 21, panels: ['controls']),
+-        DockSlot(id: 'f', row: 1, flex: 17, panels: ['media']),
+-        DockSlot(id: 'g', row: 1, flex: 17, panels: ['queue']),
+-      ];
+-
+-  /// Where a panel goes back to when it is shown again.
+-  static String homeSlot(String panel) {
+-    for (final s in defaultLayout()) {
+-      if (s.panels.contains(panel)) return s.id;
+-    }
+-    return 'b';
+-  }
++  /// Panels that start out together; a panel shown again goes back beside its group.
++  static const _groups = <List<String>>[
++    ['transcript', 'points'],
++    ['bible', 'songs', 'presentations'],
++    ['output', 'preview'],
++    ['announce'],
++    ['slides', 'detect'],
++    ['controls', 'cues'],
++    ['media'],
++    ['queue'],
++  ];
+ 
+-  final RxList<DockSlot> slots = <DockSlot>[].obs;
++  /// The first layout: transcript · Bible/Songs · Output on top;
++  /// Announce · Slides/Live · Screen controls · Media · Queue below.
++  static DockNode defaultLayout() => DockSplit(id: 'root', axis: Axis.vertical, children: [
++        DockSplit(id: 'top', flex: 58, axis: Axis.horizontal, children: [
++          DockSlot(id: 'a', flex: 22, panels: ['transcript', 'points']),
++          DockSlot(id: 'b', flex: 40, panels: ['bible', 'songs', 'presentations']),
++          DockSlot(id: 'c', flex: 38, panels: ['output', 'preview']),
++        ]),
++        DockSplit(id: 'bottom', flex: 42, axis: Axis.horizontal, children: [
++          DockSlot(id: 'd', flex: 19, panels: ['announce']),
++          DockSlot(id: 'e', flex: 26, panels: ['slides', 'detect']),
++          DockSlot(id: 'h', flex: 21, panels: ['controls', 'cues']),
++          DockSlot(id: 'f', flex: 17, panels: ['media']),
++          DockSlot(id: 'g', flex: 17, panels: ['queue']),
++        ]),
++      ]);
++
++  static int _seq = 0;
++  static String _newId(String prefix) => '$prefix${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${_seq++}';
++
++  /// The whole layout.
++  final Rx<DockNode> root = Rx<DockNode>(DockSlot(id: 'empty'));
+   final RxBool locked = false.obs;
+ 
+-  /// Share of the height the top row takes (0.25 – 0.8).
+-  final RxDouble topShare = 0.58.obs;
++  /// The place filling the whole console for now (double-click on a header), or null.
++  final RxnString maximized = RxnString();
++
++  /// The panel being dragged right now; the drop zones on the rim of the console show while it is set.
++  final RxnString dragging = RxnString();
+ 
+   /// Bumped on every change, for widgets that draw the layout.
+   final RxInt version = 0.obs;
+ 
++  static const _wsBase = 'dock_workspaces_v1';
++
++  /// Whose workspaces these are: each person signed in on this laptop (team login or church account)
++  /// has their own; '' when nobody is signed in.
++  String _person = '';
++  String get _wsKey => _person.isEmpty ? _wsBase : '${_wsBase}_$_person';
++
++  /// Someone else signed in: their workspaces, and the layout they used last.
++  void personChanged(String person) {
++    if (person == _person) return;
++    _person = person;
++    workspaceNames.clear();
++    _workspaces.clear();
++    workspace.value = '';
++    _loadWorkspaces();
++    final last = workspace.value;
++    if (last.isNotEmpty && !locked.value) applyWorkspace(last);
++    version.value++;
++  }
++
++  /// Saved layouts by name ("Sunday Service", "Rehearsal"), in the order they were made.
++  final RxList<String> workspaceNames = <String>[].obs;
++  final Map<String, Map<String, dynamic>> _workspaces = {};
++
++  /// The workspace last switched to or saved ('' = none).
++  final RxString workspace = ''.obs;
++
+   @override
+   void onInit() {
+     super.onInit();
+     load();
+   }
+ 
++  // ------------------------------------------------------------------ reading and saving
++
+   void load() {
++    DockNode? read;
+     final raw = _box.read<String>(_key);
+-    List<DockSlot>? read;
+     if (raw != null) {
+       try {
+         final j = jsonDecode(raw) as Map<String, dynamic>;
+-        read = [for (final s in (j['slots'] as List)) DockSlot.fromJson(Map<String, dynamic>.from(s as Map))];
++        read = DockNode.fromJson(Map<String, dynamic>.from(j['root'] as Map));
+         locked.value = j['locked'] == true;
+-        topShare.value = ((j['top'] as num?)?.toDouble() ?? 0.58).clamp(0.25, 0.8);
+       } catch (_) {
+         read = null;
+       }
+     }
+-    final fixed = _repair(read ?? defaultLayout());
++    read ??= _fromV1();
++    root.value = _tidy(read ?? defaultLayout());
++    _loadWorkspaces();
++    // Once: the Sermon points panel joins the live transcript as a tab.
++    if (_box.read<bool>('dock_points_v1') != true) {
++      _box.write('dock_points_v1', true);
++      if (!isShown('points')) {
++        _place('points');
++        root.value = _tidy(root.value);
++      }
++    }
++    // Once: the new Cues panel joins the screen controls as a tab.
++    if (_box.read<bool>('dock_cues_v1') != true) {
++      _box.write('dock_cues_v1', true);
++      if (!isShown('cues')) {
++        _place('cues');
++        root.value = _tidy(root.value);
++      }
++    }
+     // Once: the screen controls get their own place (they used to sit inside Output).
+     if (_box.read<bool>('dock_controls_v1') != true) {
+       _box.write('dock_controls_v1', true);
+-      if (!fixed.any((d) => d.panels.contains('controls'))) {
+-        final h = fixed.firstWhereOrNull((d) => d.id == 'h');
+-        if (h != null) {
+-          h.panels.add('controls');
+-          // Sit next to the slides, not at the far end.
+-          final at = fixed.indexWhere((d) => d.row == h.row && (d.panels.contains('slides') || d.panels.contains('detect')));
+-          if (at >= 0) {
+-            fixed.remove(h);
+-            fixed.insert(fixed.indexWhere((d) => d.row == h.row && (d.panels.contains('slides') || d.panels.contains('detect'))) + 1, h);
+-          }
+-          final row = fixed.where((d) => d.row == h.row && d.panels.isNotEmpty && d != h);
+-          if (row.isNotEmpty) h.flex = row.map((d) => d.flex).reduce((a, b) => a + b) / row.length;
+-        }
++      if (!isShown('controls')) {
++        _place('controls');
++        root.value = _tidy(root.value);
+       }
+     }
+-    slots.assignAll(fixed);
+     version.value++;
+   }
+ 
+-  /// Keeps a saved layout sane: known panels only, each panel once, every default place present.
+-  static List<DockSlot> _repair(List<DockSlot> s) {
++  /// The old layout (two fixed rows of places) turned into the new one, so nobody loses their console.
++  DockNode? _fromV1() {
++    final raw = _box.read<String>(_oldKey);
++    if (raw == null) return null;
++    try {
++      final j = jsonDecode(raw) as Map<String, dynamic>;
++      final top = <DockNode>[], bottom = <DockNode>[];
++      for (final s in (j['slots'] as List)) {
++        final m = Map<String, dynamic>.from(s as Map);
++        final slot = DockSlot(
++          id: '${m['id']}',
++          flex: (m['flex'] as num?)?.toDouble() ?? 1,
++          panels: [for (final p in (m['panels'] as List? ?? const [])) '$p'],
++          active: (m['active'] as num?)?.toInt() ?? 0,
++          collapsed: m['collapsed'] == true,
++        );
++        ((m['row'] as num?)?.toInt() == 1 ? bottom : top).add(slot);
++      }
++      final double share = ((j['top'] as num?)?.toDouble() ?? 0.58).clamp(0.25, 0.8).toDouble();
++      locked.value = j['locked'] == true;
++      return DockSplit(id: 'root', axis: Axis.vertical, children: [
++        DockSplit(id: 'top', flex: share * 100, axis: Axis.horizontal, children: top),
++        DockSplit(id: 'bottom', flex: (1 - share) * 100, axis: Axis.horizontal, children: bottom),
++      ]);
++    } catch (_) {
++      return null;
++    }
++  }
++
++  /// Keeps a layout sane: known panels only, each panel once, no empty places,
++  /// no split with a single part, and no split inside a split going the same way.
++  static DockNode _tidy(DockNode node) {
+     final known = {for (final p in panels) p.id};
+     final seen = <String>{};
+-    final ids = {for (final d in s) d.id};
+-    final out = <DockSlot>[
+-      ...s,
+-      for (final d in defaultLayout())
+-        if (!ids.contains(d.id)) DockSlot(id: d.id, row: d.row, flex: d.flex),
+-    ];
+-    for (final d in out) {
+-      d.panels.removeWhere((p) => !known.contains(p) || !seen.add(p));
+-      if (d.flex <= 0) d.flex = 1;
+-      d.active = d.panels.isEmpty ? 0 : d.active.clamp(0, d.panels.length - 1);
++
++    DockNode? clean(DockNode n) {
++      if (n.flex.isNaN || n.flex <= 0) n.flex = 1;
++      if (n is DockSlot) {
++        n.panels.removeWhere((p) => !known.contains(p) || !seen.add(p));
++        if (n.panels.isEmpty) return null;
++        n.active = n.active.clamp(0, n.panels.length - 1);
++        return n;
++      }
++      final s = n as DockSplit;
++      final kids = <DockNode>[];
++      for (final c in s.children) {
++        final k = clean(c);
++        if (k == null) continue;
++        if (k is DockSplit && k.axis == s.axis) {
++          // Same direction as this split: its parts join this split, keeping their sizes.
++          final sum = k.children.fold<double>(0, (t, x) => t + x.flex);
++          for (final g in k.children) {
++            g.flex = sum <= 0 ? 1 : g.flex / sum * k.flex;
++            kids.add(g);
++          }
++        } else {
++          kids.add(k);
++        }
++      }
++      if (kids.isEmpty) return null;
++      if (kids.length == 1) {
++        kids.first.flex = s.flex;
++        return kids.first;
++      }
++      s.children
++        ..clear()
++        ..addAll(kids);
++      return s;
+     }
+-    return out;
++
++    return clean(node) ?? DockSlot(id: 'empty');
+   }
+ 
+   void _save() {
++    root.value = _tidy(root.value);
++    if (maximized.value != null && !slots.any((s) => s.id == maximized.value)) maximized.value = null;
+     version.value++;
+-    slots.refresh();
+-    _box.write(_key, jsonEncode({'slots': [for (final s in slots) s.toJson()], 'locked': locked.value, 'top': topShare.value}));
++    root.refresh();
++    _box.write(_key, jsonEncode({'root': root.value.toJson(), 'locked': locked.value}));
++  }
++
++  /// Saves after a drag ends (not on every pixel).
++  void commit() => _save();
++
++  // ------------------------------------------------------------------ finding things
++
++  /// Every place, from top-left to bottom-right.
++  List<DockSlot> get slots {
++    final out = <DockSlot>[];
++    void walk(DockNode n) {
++      if (n is DockSlot) {
++        out.add(n);
++      } else if (n is DockSplit) {
++        for (final c in n.children) {
++          walk(c);
++        }
++      }
++    }
++
++    walk(root.value);
++    return out;
++  }
++
++  DockNode? _find(String id) {
++    DockNode? found;
++    void walk(DockNode n) {
++      if (found != null) return;
++      if (n.id == id) {
++        found = n;
++      } else if (n is DockSplit) {
++        for (final c in n.children) {
++          walk(c);
++        }
++      }
++    }
++
++    walk(root.value);
++    return found;
++  }
++
++  DockSplit? _parentOf(DockNode target) {
++    DockSplit? found;
++    void walk(DockNode n) {
++      if (found != null || n is! DockSplit) return;
++      for (final c in n.children) {
++        if (identical(c, target)) {
++          found = n;
++          return;
++        }
++        walk(c);
++      }
++    }
++
++    walk(root.value);
++    return found;
+   }
+ 
+   DockSlot? slotOf(String panel) {
+@@ -173,26 +386,49 @@ class DockController extends GetxController {
+ 
+   bool isShown(String panel) => slotOf(panel) != null;
+ 
++  // ------------------------------------------------------------------ showing and hiding
++
+   /// Ticks / unticks a panel in the DOCKS menu.
+   void setShown(String panel, bool show) {
+     if (locked.value) return;
+     if (show == isShown(panel)) return;
+     if (show) {
+-      final home = slots.firstWhereOrNull((s) => s.id == homeSlot(panel)) ?? slots.first;
+-      home.panels.add(panel);
+-      home.active = home.panels.length - 1;
+-      home.collapsed = false;
++      _place(panel);
+     } else {
+       final s = slotOf(panel)!;
+-      final i = s.panels.indexOf(panel);
+-      s.panels.removeAt(i);
+-      if (s.active >= s.panels.length) s.active = s.panels.isEmpty ? 0 : s.panels.length - 1;
++      _takeOut(s, panel);
+     }
+     _save();
+   }
+ 
+   void toggle(String panel) => setShown(panel, !isShown(panel));
+ 
++  /// Puts a hidden panel back: beside the panels it started with, or in a new place at the right.
++  void _place(String panel) {
++    final group = _groups.firstWhere((g) => g.contains(panel), orElse: () => [panel]);
++    final all = slots.where((s) => s.panels.isNotEmpty).toList();
++    if (all.isEmpty) {
++      root.value = DockSlot(id: _newId('s'), panels: [panel]);
++      return;
++    }
++    final home = all.firstWhereOrNull((s) => s.panels.any(group.contains));
++    if (home != null) {
++      home.panels.add(panel);
++      home.active = home.panels.length - 1;
++      home.collapsed = false;
++      return;
++    }
++    _insertBeside(all.last, DockSlot(id: _newId('s'), panels: [panel]), DockZone.right);
++  }
++
++  void _takeOut(DockSlot s, String panel) {
++    final i = s.panels.indexOf(panel);
++    if (i < 0) return;
++    s.panels.removeAt(i);
++    if (i < s.active) s.active--;
++    if (s.active >= s.panels.length) s.active = s.panels.isEmpty ? 0 : s.panels.length - 1;
++  }
++
+   /// Brings a panel to the front of its place (showing it first if it was hidden).
+   void reveal(String panel) {
+     if (!isShown(panel)) {
+@@ -202,87 +438,208 @@ class DockController extends GetxController {
+     final s = slotOf(panel)!;
+     s.active = s.panels.indexOf(panel);
+     s.collapsed = false;
++    if (maximized.value != null && maximized.value != s.id) maximized.value = null;
+     _save();
+   }
+ 
+   void activate(String slotId, int index) {
+-    final s = slots.firstWhereOrNull((x) => x.id == slotId);
+-    if (s == null || index < 0 || index >= s.panels.length) return;
++    final s = _find(slotId);
++    if (s is! DockSlot || index < 0 || index >= s.panels.length) return;
+     s.active = index;
+     s.collapsed = false;
+     _save();
+   }
+ 
+   void toggleCollapsed(String slotId) {
+-    final s = slots.firstWhereOrNull((x) => x.id == slotId);
+-    if (s == null) return;
++    final s = _find(slotId);
++    if (s is! DockSlot) return;
+     s.collapsed = !s.collapsed;
+     _save();
+   }
+ 
+-  /// Moves a panel to another place (its ☰ menu › Move to).
+-  void move(String panel, String toSlot) {
++  /// Fills the console with one place for now, or goes back to the whole layout.
++  void toggleMaximized(String slotId) {
++    maximized.value = maximized.value == slotId ? null : slotId;
++    final s = _find(slotId);
++    if (s is DockSlot) s.collapsed = false;
++    version.value++;
++  }
++
++  // ------------------------------------------------------------------ moving
++
++  /// Drops a dragged panel on a place. In the middle (or on the header) it joins the place as a tab,
++  /// at [index] when it was dropped on a tab; on an edge the place splits and the panel gets a
++  /// new place on that side.
++  void drop(String panel, String toSlot, DockZone zone, {int? index}) {
++    dragging.value = null;
+     if (locked.value) return;
+     final from = slotOf(panel);
+-    final to = slots.firstWhereOrNull((x) => x.id == toSlot);
+-    if (from == null || to == null || from == to) return;
+-    from.panels.remove(panel);
+-    if (from.active >= from.panels.length) from.active = from.panels.isEmpty ? 0 : from.panels.length - 1;
+-    to.panels.add(panel);
+-    to.active = to.panels.length - 1;
+-    to.collapsed = false;
++    final to = _find(toSlot);
++    if (from == null || to is! DockSlot) return;
++    if (zone == DockZone.center) {
++      if (identical(from, to) && index == null) {
++        to.active = to.panels.indexOf(panel);
++        _save();
++        return;
++      }
++      final old = from.panels.indexOf(panel);
++      _takeOut(from, panel);
++      var at = index ?? to.panels.length;
++      if (identical(from, to) && old < at) at--;
++      at = at.clamp(0, to.panels.length);
++      to.panels.insert(at, panel);
++      to.active = at;
++      to.collapsed = false;
++    } else {
++      if (identical(from, to) && to.panels.length == 1) return; // it is alone there already
++      _takeOut(from, panel);
++      _insertBeside(to, DockSlot(id: _newId('s'), panels: [panel]), zone);
++    }
++    _save();
++  }
++
++  /// Drops a dragged panel on the rim of the console: a full-height column or a full-width row.
++  void dropAtEdge(String panel, DockZone zone) {
++    dragging.value = null;
++    if (locked.value || zone == DockZone.center) return;
++    final from = slotOf(panel);
++    if (from == null) return;
++    if (identical(from, root.value) && from.panels.length == 1) return;
++    _takeOut(from, panel);
++    _insertBeside(root.value, DockSlot(id: _newId('s'), panels: [panel]), zone, share: 0.25);
++    maximized.value = null;
+     _save();
+   }
+ 
+-  /// Drag of the line between two places in a row: [delta] is a share of the row width.
+-  void resize(String leftSlot, String rightSlot, double delta, double rowWidth) {
+-    if (locked.value || rowWidth <= 0) return;
+-    final a = slots.firstWhereOrNull((x) => x.id == leftSlot);
+-    final b = slots.firstWhereOrNull((x) => x.id == rightSlot);
+-    if (a == null || b == null) return;
+-    final row = slots.where((s) => s.row == a.row && s.panels.isNotEmpty);
+-    final total = row.fold<double>(0, (t, s) => t + s.flex);
+-    final d = delta / rowWidth * total;
+-    final min = total * 0.1;
++  /// The ☰ menu's "Move to": the panel joins that place as a tab.
++  void move(String panel, String toSlot) => drop(panel, toSlot, DockZone.center);
++
++  /// Puts [fresh] beside [target] on the [zone] side. [share] is how much of the target's room it takes.
++  void _insertBeside(DockNode target, DockNode fresh, DockZone zone, {double share = 0.5}) {
++    final axis = (zone == DockZone.left || zone == DockZone.right) ? Axis.horizontal : Axis.vertical;
++    final after = zone == DockZone.right || zone == DockZone.bottom;
++    final parent = _parentOf(target);
++    if (parent != null && parent.axis == axis) {
++      // The parent already goes this way: the new place sits next to the target in it.
++      final room = target.flex;
++      fresh.flex = room * share;
++      target.flex = room - fresh.flex;
++      final i = parent.children.indexOf(target);
++      parent.children.insert(after ? i + 1 : i, fresh);
++      return;
++    }
++    // Otherwise the target is wrapped in a new split going the other way.
++    final split = DockSplit(id: _newId('x'), flex: target.flex, axis: axis);
++    target.flex = (1 - share) * 100;
++    fresh.flex = share * 100;
++    split.children.addAll(after ? [target, fresh] : [fresh, target]);
++    if (parent == null) {
++      root.value = split;
++    } else {
++      parent.children[parent.children.indexOf(target)] = split;
++    }
++  }
++
++  /// Drag of the line before part [index] of a split: [delta] is in pixels, [extent] the split's length.
++  void resize(String splitId, int index, double delta, double extent) {
++    if (locked.value || extent <= 0) return;
++    final s = _find(splitId);
++    if (s is! DockSplit || index <= 0 || index >= s.children.length) return;
++    final a = s.children[index - 1], b = s.children[index];
++    final total = s.children.fold<double>(0, (t, c) => t + c.flex);
++    final d = delta / extent * total;
++    final min = total * 0.06;
+     if (a.flex + d < min || b.flex - d < min) return;
+     a.flex += d;
+     b.flex -= d;
+     version.value++;
+   }
+ 
+-  void setTopShare(double v) {
+-    if (locked.value) return;
+-    topShare.value = v.clamp(0.25, 0.8);
+-    version.value++;
+-  }
+-
+-  /// Saves after a drag ends (not on every pixel).
+-  void commit() => _save();
+-
+   void toggleLock() {
+     locked.value = !locked.value;
+     _save();
+   }
+ 
+   void reset() {
+-    slots.assignAll(defaultLayout());
+-    topShare.value = 0.58;
++    root.value = defaultLayout();
++    maximized.value = null;
++    workspace.value = '';
+     _save();
+   }
+ 
+-  /// Places other than [except], for the ☰ menu's "Move to".
+-  List<(String id, String label)> places({String? except}) {
+-    String name(DockSlot s) {
+-      final row = s.row == 0 ? 'Top' : 'Bottom';
+-      final inRow = slots.where((x) => x.row == s.row).toList();
+-      final pos = inRow.indexOf(s) + 1;
+-      final what = s.panels.isEmpty ? 'empty' : s.panels.map((p) => info(p).title).join(', ');
+-      return '$row $pos · $what';
++  // ------------------------------------------------------------------ workspaces
++
++  void _loadWorkspaces() {
++    try {
++      final raw = _box.read<String>(_wsKey);
++      if (raw == null) return;
++      final j = jsonDecode(raw) as Map<String, dynamic>;
++      _workspaces.clear();
++      final names = <String>[];
++      for (final w in (j['list'] as List? ?? const [])) {
++        final m = Map<String, dynamic>.from(w as Map);
++        final name = '${m['name'] ?? ''}'.trim();
++        if (name.isEmpty || m['root'] is! Map) continue;
++        _workspaces[name] = Map<String, dynamic>.from(m['root'] as Map);
++        names.add(name);
++      }
++      workspaceNames.assignAll(names);
++      workspace.value = '${j['current'] ?? ''}';
++      if (!_workspaces.containsKey(workspace.value)) workspace.value = '';
++    } catch (_) {}
++  }
++
++  void _saveWorkspaces() {
++    _box.write(_wsKey, jsonEncode({
++      'current': workspace.value,
++      'list': [for (final n in workspaceNames) {'name': n, 'root': _workspaces[n]}],
++    }));
++    version.value++;
++  }
++
++  /// Keeps the console as it is now under [name] (replacing a workspace of that name).
++  void saveWorkspace(String name) {
++    final n = name.trim();
++    if (n.isEmpty) return;
++    _workspaces[n] = jsonDecode(jsonEncode(root.value.toJson())) as Map<String, dynamic>;
++    if (!workspaceNames.contains(n)) workspaceNames.add(n);
++    workspace.value = n;
++    _saveWorkspaces();
++  }
++
++  /// Switches the console to a saved workspace. Not while the layout is locked.
++  bool applyWorkspace(String name) {
++    final j = _workspaces[name];
++    if (j == null) return false;
++    if (locked.value) return false;
++    try {
++      root.value = _tidy(DockNode.fromJson(jsonDecode(jsonEncode(j)) as Map<String, dynamic>));
++    } catch (_) {
++      return false;
+     }
++    maximized.value = null;
++    workspace.value = name;
++    _save();
++    _saveWorkspaces();
++    return true;
++  }
+ 
++  /// The [i]th workspace (⌘⌥1…9 / Ctrl+Alt+1…9).
++  bool applyWorkspaceAt(int i) => i >= 0 && i < workspaceNames.length && applyWorkspace(workspaceNames[i]);
++
++  void deleteWorkspace(String name) {
++    _workspaces.remove(name);
++    workspaceNames.remove(name);
++    if (workspace.value == name) workspace.value = '';
++    _saveWorkspaces();
++  }
++
++  /// Places other than [except], for the ☰ menu's "Move to".
++  List<(String id, String label)> places({String? except}) {
++    final all = slots;
+     return [
+-      for (final s in slots)
+-        if (s.id != except) (s.id, name(s)),
++      for (var i = 0; i < all.length; i++)
++        if (all[i].id != except) (all[i].id, 'Place ${i + 1} · ${all[i].panels.map((p) => info(p).title).join(', ')}'),
+     ];
+   }
+ }
+diff --git a/lib/controllers/output_client.dart b/lib/controllers/output_client.dart
+index 500aa1e..d9afca7 100644
+--- a/lib/controllers/output_client.dart
++++ b/lib/controllers/output_client.dart
+@@ -67,7 +67,7 @@ class OutputClient extends GetxController {
+       }
+       if (m['type'] == 'state') {
+         if (m['cap'] is Map) caption.assignAll(Map<String, dynamic>.from(m['cap'] as Map));
+-        for (final key in const ['band', 'follow', 'stream']) {
++        for (final key in const ['band', 'follow', 'stream', 'props', 'test']) {
+           if (m[key] is Map) extras[key] = Map<String, dynamic>.from(m[key] as Map);
+         }
+       }
+diff --git a/lib/controllers/presenter.dart b/lib/controllers/presenter.dart
+index de1e62a..cc85909 100644
+--- a/lib/controllers/presenter.dart
++++ b/lib/controllers/presenter.dart
+@@ -6,6 +6,7 @@ import 'dart:math';
+ import 'package:flutter/foundation.dart';
+ import 'package:flutter/services.dart';
+ import 'package:get/get.dart';
++import 'package:get_storage/get_storage.dart';
+ 
+ import 'bible_style.dart';
+ import '../core/config.dart';
+@@ -16,6 +17,7 @@ import '../data/models.dart';
+ import '../data/slide_theme.dart';
+ import '../data/stage_layout.dart';
+ import '../data/song_import.dart';
++import '../data/song_migration.dart';
+ import '../services/activity_log.dart';
+ import '../services/read_along.dart';
+ import '../services/emphasis.dart';
+@@ -26,7 +28,9 @@ import '../services/library_db.dart';
+ import '../services/media_store.dart';
+ import '../services/operator_link.dart';
+ import '../services/output_service.dart';
++import '../services/collab_sync.dart';
+ import '../services/presentation_import.dart';
++import '../services/screen_props.dart';
+ import '../services/timer_link.dart';
+ import '../services/video_tools.dart';
+ import '../widgets/motion_background.dart';
+@@ -255,6 +259,13 @@ class Presenter extends GetxService {
+   }
+ 
+   /// Checks the signed-in person's role (always yes without a church server). Says why when not.
++  /// [permission] for whoever is using this laptop; says so when not allowed.
++  bool may(String permission, String what) => _may(permission, what);
++
++  /// Who sent the last command from another laptop or a phone, and when (for undo's "who").
++  String actor = '';
++  DateTime actorAt = DateTime.fromMillisecondsSinceEpoch(0);
++
+   bool _may(String permission, String what) {
+     if (!Get.isRegistered<Account>() || Account.to.can(permission)) return true;
+     _say('Your role does not allow $what.');
+@@ -351,13 +362,20 @@ class Presenter extends GetxService {
+     for (final path in paths) {
+       try {
+         final bytes = await File(path).readAsBytes();
+-        String text;
+-        try {
+-          text = utf8.decode(bytes);
+-        } catch (_) {
+-          text = latin1.decode(bytes); // older Windows files
++        final name = path.split(Platform.pathSeparator).last;
++        Song? song;
++        if (SongMigration.handles(name, bytes)) {
++          // ProPresenter 6 / 7, FreeShow, OpenSong.
++          song = SongMigration.parse(name, bytes);
++        } else {
++          String text;
++          try {
++            text = utf8.decode(bytes);
++          } catch (_) {
++            text = latin1.decode(bytes); // older Windows files
++          }
++          song = SongImport.parse(name, text);
+         }
+-        final song = SongImport.parse(path.split(Platform.pathSeparator).last, text);
+         if (song == null || song.title.trim().isEmpty) {
+           failed++;
+           continue;
+@@ -666,6 +684,63 @@ class Presenter extends GetxService {
+     _changed();
+   }
+ 
++  /// Long verses go over two to four slides, so the words stay big (one version on the screens).
++  final RxBool splitLongVerses = (GetStorage().read<bool>('split_long_verses') ?? true).obs;
++
++  void toggleSplitLongVerses() {
++    splitLongVerses.value = !splitLongVerses.value;
++    GetStorage().write('split_long_verses', splitLongVerses.value);
++    _say(splitLongVerses.value ? 'Long verses go over two or more slides' : 'Each verse on one slide, however long');
++    _changed();
++  }
++
++  /// Each slide whose words are long becomes two to four, split at a comma, colon or full stop.
++  static List<SlideData> _splitLong(List<SlideData> slides) {
++    final out = <SlideData>[];
++    for (final s in slides) {
++      final parts = splitLongText(s.text);
++      if (parts.length < 2) {
++        out.add(s);
++        continue;
++      }
++      for (var i = 0; i < parts.length; i++) {
++        out.add(SlideData(group: s.group, text: parts[i], footer: '${s.footer} (${i + 1}/${parts.length})', media: s.media, mediaType: s.mediaType));
++      }
++    }
++    return out;
++  }
++
++  /// [text] in two to four parts of about the same length when it is longer than [max] letters,
++  /// broken after punctuation where it can, otherwise between words.
++  static List<String> splitLongText(String text, {int max = 240}) {
++    final t = text.trim();
++    if (t.length <= max) return [t];
++    final n = (t.length / max).ceil().clamp(2, 4);
++    final out = <String>[];
++    var rest = t;
++    for (var k = n; k > 1; k--) {
++      final target = rest.length / k;
++      int? best;
++      var bestScore = double.infinity;
++      for (final m in RegExp(r'[;:,.!?]\s').allMatches(rest)) {
++        final pos = m.start + 1;
++        final d = (pos - target).abs();
++        if (d < bestScore && pos > target * 0.5 && pos < rest.length - 20) {
++          best = pos;
++          bestScore = d;
++        }
++      }
++      if (best == null || bestScore > target * 0.4) {
++        final sp = rest.lastIndexOf(' ', target.round());
++        best = sp > 0 ? sp : target.round();
++      }
++      out.add(rest.substring(0, best).trim());
++      rest = rest.substring(best).trim();
++    }
++    out.add(rest);
++    return out.where((x) => x.isNotEmpty).toList();
++  }
++
+   /// The slides for a Bible passage, with the chosen number of verses per slide.
+   /// With parallel versions chosen, their text shares each slide (stacked or in columns).
+   List<SlideData> scriptureSlides(BibleRef ref) {
+@@ -677,7 +752,7 @@ class Presenter extends GetxService {
+       for (final o in parallelBibles)
+         if (o.hasBook(ref.book)) (o.translation, o.slides(ref, perSlide: n)),
+     ];
+-    if (others.isEmpty) return main;
++    if (others.isEmpty) return splitLongVerses.value ? _splitLong(main) : main;
+     final columns = parallelLayout.value == 'columns';
+     return [
+       for (var i = 0; i < main.length; i++)
+@@ -946,6 +1021,10 @@ class Presenter extends GetxService {
+ 
+   void addToSchedule(ScheduleItem item) {
+     if (!_may('schedule.edit', 'changing the schedule')) return;
++    if (CollabSync.to.following) {
++      CollabSync.to.addItem(item);
++      return;
++    }
+     final copy = item.copyWith(id: ScheduleItem.newId());
+     schedule.add(copy);
+     if (showingIndex.value == -1 && showing.value?.id == item.id) {
+@@ -957,6 +1036,10 @@ class Presenter extends GetxService {
+ 
+   void removeFromSchedule(int i) {
+     if (!_may('schedule.edit', 'changing the schedule')) return;
++    if (CollabSync.to.following) {
++      CollabSync.to.removeItem(i);
++      return;
++    }
+     if (i < 0 || i >= schedule.length) return;
+     final removed = schedule.removeAt(i);
+     if (showing.value?.id == removed.id) {
+@@ -975,6 +1058,10 @@ class Presenter extends GetxService {
+   /// Drag and drop (ReorderableListView numbering: [newIndex] counts the moved item).
+   void moveScheduleItem(int oldIndex, int newIndex) {
+     if (!_may('schedule.edit', 'changing the schedule')) return;
++    if (CollabSync.to.following) {
++      CollabSync.to.moveItem(oldIndex, newIndex);
++      return;
++    }
+     if (newIndex > oldIndex) newIndex--;
+     if (oldIndex == newIndex) return;
+     final item = schedule.removeAt(oldIndex);
+@@ -986,6 +1073,10 @@ class Presenter extends GetxService {
+ 
+   void newSchedule() {
+     if (!_may('schedule.edit', 'changing the schedule')) return;
++    if (CollabSync.to.following) {
++      CollabSync.to.replace('New service', const []);
++      return;
++    }
+     schedule.clear();
+     showing.value = null;
+     showingIndex.value = -1;
+@@ -997,6 +1088,10 @@ class Presenter extends GetxService {
+   void renameService(String name) {
+     if (!_may('schedule.edit', 'changing the schedule')) return;
+     if (name.trim().isEmpty) return;
++    if (CollabSync.to.following) {
++      CollabSync.to.rename(name.trim());
++      return;
++    }
+     serviceName.value = name.trim();
+     _changed(save: true);
+   }
+@@ -1011,6 +1106,10 @@ class Presenter extends GetxService {
+ 
+   void openSchedule(SavedSchedule s) {
+     if (!_may('schedule.edit', 'opening schedules')) return;
++    if (CollabSync.to.following) {
++      CollabSync.to.replace(s.name, s.items);
++      return;
++    }
+     serviceName.value = s.name;
+     schedule.assignAll(s.items);
+     showing.value = null;
+@@ -1727,7 +1826,8 @@ class Presenter extends GetxService {
+       timerRemainingMs: tLeft,
+       timerWarnMs: tWarn,
+       timerDangerMs: tDanger,
+-      timerOnMain: timer.isNotEmpty && timerOnMain.value,
++      // The timer gives way to the words when Tools › Screens & overlays says so.
++      timerOnMain: timer.isNotEmpty && timerOnMain.value && !(Get.isRegistered<ScreenProps>() && ScreenProps.to.timerHidesForWords),
+       transition: transition.value,
+       transitionMs: transitionMs.value,
+       itemTitle: item?.title ?? '',
+@@ -1854,11 +1954,14 @@ class Presenter extends GetxService {
+   void _onRemote(Map<String, dynamic> m, HubClient from) {
+     int idx() => (m['index'] as num?)?.toInt() ?? -1;
+     final op = from.role == 'operator';
++    actor = from.name.isEmpty ? (op ? 'An operator' : 'A phone') : from.name;
++    actorAt = DateTime.now();
+     final cmd = '${m['cmd']}';
+     if (op && !operatorMay(from.lane, cmd)) {
+       _hub?.sendTo(from.id, {'type': 'notice', 'text': 'Your part is ${OperatorLanes.label(from.lane)}: ask the main operator'});
+       return;
+     }
++    if (op && CollabSync.to.onCommand(m, from)) return;
+     switch (cmd) {
+       case 'op.live' when op:
+         _operatorLive(m, from);
+@@ -1940,7 +2043,7 @@ class Presenter extends GetxService {
+   /// What an operator in [lane] may do besides putting items live (checked again by kind for op.live).
+   static bool operatorMay(String lane, String cmd) {
+     if (lane != 'support') return true;
+-    return const {'message', 'nametag', 'screenmsg', 'op.chat'}.contains(cmd);
++    return const {'message', 'nametag', 'screenmsg', 'op.chat', 'op.presence'}.contains(cmd);
+   }
+ 
+   /// Joined operators on this laptop's hub.
+@@ -2028,9 +2131,13 @@ class Presenter extends GetxService {
+   }
+ 
+   /// Sent to joined operators with every update: the live item's slides, so their Live panel matches.
++  /// A notice for one joined operator ("Some steps were skipped").
++  void notifyOperator(HubClient c, String text) => _hub?.sendTo(c.id, {'type': 'notice', 'text': text});
++
+   Map<String, dynamic> operatorExtra() {
+     final item = liveItem.value;
+     return {
++      ...CollabSync.to.operatorExtra(),
+       'item': item == null ? null : OperatorLink.payload(item, liveSlides),
+       'slide': liveSlide.value,
+       'by': liveBy.value,
+@@ -2042,6 +2149,7 @@ class Presenter extends GetxService {
+     try {
+       final live = LiveState.fromJson(Map<String, dynamic>.from(m['live'] as Map));
+       final op = m['op'] is Map ? Map<String, dynamic>.from(m['op'] as Map) : const <String, dynamic>{};
++      CollabSync.to.onMainState(op);
+       final itemJson = op['item'];
+       if (itemJson is Map) {
+         final item = ScheduleItem.fromJson(Map<String, dynamic>.from(itemJson));
+@@ -2085,6 +2193,7 @@ class Presenter extends GetxService {
+     final before = clients.where((c) => c.role == 'remote' || c.role == 'operator').map((c) => c.id).toSet();
+     pendingLive.removeWhere((r) => !list.any((c) => c.id == r.clientId));
+     clients.assignAll(list);
++    CollabSync.to.clientsChanged(list);
+     for (final c in list) {
+       if (c.role == 'output' && c.local) OutputService.to.markConnected(OutputKind.main);
+       if (c.role == 'stage' && c.local) OutputService.to.markConnected(OutputKind.stage);
+@@ -2143,6 +2252,9 @@ class Presenter extends GetxService {
+   /// Sends the current state to every window and phone (the LED wall calls this when it changes).
+   void publish() => _changed();
+ 
++  /// The schedule was changed from outside (an edited deck's new pictures): send it and keep it.
++  void scheduleChanged() => _changed(save: true);
++
+   @override
+   void onClose() {
+     _saveNow();
+diff --git a/lib/data/song_import.dart b/lib/data/song_import.dart
+index 331637a..962d5ce 100644
+--- a/lib/data/song_import.dart
++++ b/lib/data/song_import.dart
+@@ -1,4 +1,5 @@
+ import 'easyworship_import.dart';
++import 'lyrics_tidy.dart';
+ import 'models.dart';
+ 
+ /// Reads song files from other programs into the library:
+@@ -95,7 +96,17 @@ class SongImport {
+       }
+     }
+ 
+-    final sections = Song.parseLyrics(body.join('\n'));
++    // No headings at all (lyrics copied from a website or a message): find the chorus, verses and bridge.
++    var lyrics = body.join('\n');
++    var order = '';
++    if (firstHeading < 0) {
++      final (tidy, sung) = LyricsTidy.tidy(lyrics);
++      if (tidy.trim().isNotEmpty) {
++        lyrics = tidy;
++        order = sung;
++      }
++    }
++    final sections = Song.parseLyrics(lyrics);
+     String? ccli;
+     var copy = '';
+     for (final n in notes) {
+@@ -103,7 +114,8 @@ class SongImport {
+       if (copy.isEmpty && n.startsWith('©')) copy = n;
+     }
+     final copyright = [copy, if (ccli != null) 'CCLI Song #$ccli'].where((x) => x.isNotEmpty).join(' · ');
+-    return Song(title: title.trim(), author: author, copyright: copyright, sections: sections);
++    final song = Song(title: title.trim(), author: author, copyright: copyright, sections: sections);
++    return order.isEmpty ? song : song.copyWith(arrangement: song.parseArrangement(order));
+   }
+ 
+   /// SongSelect .usr: Title=…, Author=A | B, Copyright=…, Fields=Verse 1/tChorus, Words=line/nline/t…
+diff --git a/lib/main.dart b/lib/main.dart
+index 36537de..04e6f53 100644
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -22,6 +22,13 @@ import 'services/live_captions.dart';
+ import 'services/live_stream.dart';
+ import 'services/band_view.dart';
+ import 'services/hardware_control.dart';
++import 'services/ai_assist.dart';
++import 'services/collab_sync.dart';
++import 'services/cue_macros.dart';
++import 'services/output_history.dart';
++import 'services/screen_props.dart';
++import 'services/sermon_points.dart';
++import 'services/slide_deck.dart';
+ import 'services/sermon_summary.dart';
+ import 'services/song_reports.dart';
+ import 'services/follow_along.dart';
+@@ -83,9 +90,14 @@ Future<void> main(List<String> args) async {
+     listener.bible = () => Presenter.to.kjv.value ?? Presenter.to.bible.value;
+     // Lyrics follow the singing; scripture follows the sermon (auto-live).
+     final follower = Get.put(SongFollower(), permanent: true);
++    AiAssist.to.watch(); // auto-live delay, learning, voice commands, songs not in the schedule
+     listener.onWords = follower.heard;
+     // The words on the screens light up as they are read or sung.
+-    listener.onPhrase = ReadAlong.to.heard;
++    listener.onPhrase = (words, isFinal) {
++      ReadAlong.to.heard(words, isFinal);
++      AiAssist.to.voice(words, isFinal); // "next slide", "switch to NIV", "show song Way Maker"
++      SermonPoints.to.heard(words, isFinal); // "number one…", "write this down…"
++    };
+     Presenter.to.followReading();
+     listener.onScreen = () => Presenter.to.liveVerse;
+     // "Underline the word grace", "make love one another bold", "clear the underlines".
+@@ -98,15 +110,30 @@ Future<void> main(List<String> args) async {
+     listener.onSuggestion = (v) {
+       final p = Presenter.to;
+       final singing = follower.on.value && p.liveItem.value?.kind == ScheduleKind.song;
++      // Several laptops can listen; only the one driving the screens puts verses up by itself.
++      // A joined laptop shows them in its slides, or asks (its operator decides).
++      final joined = p.joinedToMain;
+       if (v.isReference && v.relative) {
+         // "Next verse", "go back a verse": a command, so it always does something visible.
+         if (singing) return;
++        if (joined) {
++          p.showPassage(v.ref);
++          return;
++        }
+         listener.autoLive.value ? p.showVerse(v.ref, live: true) : p.showPassage(v.ref);
+         return;
+       }
+       if (v.isReference) {
+-        if (listener.autoLive.value && v.ref.from != null && !singing) {
+-          p.showVerse(v.ref, live: true);
++        final ai = AiAssist.to;
++        if (joined) {
++          if (v.ref.from != null && !singing) listener.ask(v);
++        } else if (listener.autoLive.value && v.ref.from != null && !singing) {
++          // Turned down often (a misheard "John said…"): ask instead of going live.
++          if (ai.referenceTrusted(v.ref.label)) {
++            ai.gate(label: v.ref.label, text: v.text, go: () => p.showVerse(v.ref, live: true));
++          } else {
++            listener.ask(v);
++          }
+         } else if (listener.autoPreview.value) {
+           p.showPassage(v.ref);
+         }
+@@ -116,8 +143,11 @@ Future<void> main(List<String> args) async {
+       if (singing) return;
+       switch (listener.phraseMode.value) {
+         case 'auto':
+-          if (listener.autoLive.value && v.confidence >= 0.85) {
+-            p.showPassage(v.ref, live: true);
++          // How sure it must be is learned from what the operator took and turned down.
++          if (joined) {
++            listener.ask(v);
++          } else if (listener.autoLive.value && v.confidence >= AiAssist.to.phraseThreshold(v.ref.label)) {
++            AiAssist.to.gate(label: v.ref.label, text: v.text, go: () => p.showPassage(v.ref, live: true));
+           } else if (listener.autoLive.value) {
+             listener.ask(v); // not sure enough to go live by itself
+           } else {
+@@ -138,13 +168,19 @@ Future<void> main(List<String> args) async {
+     listener.onSpokenWord = (w) {
+       final p = Presenter.to;
+       final singing = p.liveItem.value?.kind == ScheduleKind.song;
+-      if (listener.autoLive.value && !singing) p.showWordStudy(w.entry, live: true);
++      if (listener.autoLive.value && !singing && !p.joinedToMain) p.showWordStudy(w.entry, live: true);
+     };
+     ServiceLog.to.watch(); // what went live this service (follow-along, sermon summary, song reports)
+     FollowAlong.to.watch(); // phones following along at /follow
+     SongReports.to.watch(); // CCLI song usage
+     SermonSummary.to.watch(); // after-service summary
+     HardwareControl.to.watch(); // clickers, Stream Deck, MIDI pads
++    CueMacros.to.load(); // one-click cues (Cues panel, keys, Stream Deck)
++    OutputHistory.to.watch(); // undo / redo / panic for the screens
++    SlideAutoAdvance.to.watch(); // designed slides that move on by themselves
++    ScreenProps.to.watch(); // logo in the corner, social line, test patterns
++    SermonPoints.to.watch(); // the sermon's points, suggested live
++    CollabSync.to.watch(); // several laptops: shared schedule, who previews what, cues and decks on the main laptop
+     BandView.to.watch(); // musicians' view at /band
+     LiveStream.to.watch(); // livestream lower-third settings
+     LiveCaptions.to.watch(); // live captions and translation (screens, /captions, phones)
+diff --git a/lib/screens/operator/bible_panel.dart b/lib/screens/operator/bible_panel.dart
+index abb9eb3..e4fd4fa 100644
+--- a/lib/screens/operator/bible_panel.dart
++++ b/lib/screens/operator/bible_panel.dart
+@@ -560,6 +560,13 @@ class _BiblePanelState extends State<BiblePanel> {
+               ),
+               const SizedBox(width: 4),
+               ToolIcon(icon: Icons.call_to_action_outlined, label: 'LT', tooltip: 'Lower third scripture', on: st.layout.value == 'lt', onTap: () => st.setLayout('lt')),
++              const SizedBox(width: 4),
++              ToolIcon(
++                icon: Icons.splitscreen_rounded,
++                tooltip: Presenter.to.splitLongVerses.value ? 'Long verses go over two or more slides (click: one slide each)' : 'Each verse on one slide (click: split long verses)',
++                on: Presenter.to.splitLongVerses.value,
++                onTap: Presenter.to.toggleSplitLongVerses,
++              ),
+             ])),
+         const SizedBox(width: 6),
+         ToolIcon(icon: Icons.arrow_upward_rounded, tooltip: 'Send to the screens (⌘/Ctrl+Enter)', on: true, live: true, onTap: () => _submit(live: true)),
+diff --git a/lib/screens/operator/detect_panel.dart b/lib/screens/operator/detect_panel.dart
+index 6cd62da..ddbf8cd 100644
+--- a/lib/screens/operator/detect_panel.dart
++++ b/lib/screens/operator/detect_panel.dart
+@@ -9,6 +9,7 @@ import '../../data/models.dart';
+ import '../../data/scripture_matcher.dart';
+ import '../../data/strongs.dart';
+ import '../../services/song_follower.dart';
++import '../../services/ai_assist.dart';
+ import '../../services/verse_listener.dart';
+ import '../../services/read_along.dart';
+ import '../../widgets/animated_menu.dart';
+@@ -68,6 +69,129 @@ class _DetectPanelState extends State<DetectPanel> {
+     );
+   }
+ 
++  /// A chip that opens a menu of choices: (id, name, what happens).
++  Widget _choiceChip({
++    required String label,
++    required IconData icon,
++    required bool selected,
++    required String tooltip,
++    required String heading,
++    required List<(String, String, String)> options,
++    required String current,
++    required void Function(String id) onPick,
++    List<Widget> Function(void Function() close)? extra,
++  }) {
++    return Builder(
++      builder: (anchor) => StudioChip(
++        label: label,
++        icon: icon,
++        selected: selected,
++        tooltip: tooltip,
++        onTap: () => showAnimatedMenu<String>(
++          anchor: anchor,
++          width: 320,
++          builder: (context, close) {
++            var i = 0;
++            return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
++              MenuHeading(heading),
++              for (final (id, name, about) in options)
++                MenuItemRow(
++                  index: i++,
++                  title: name,
++                  subtitle: about,
++                  checked: current == id,
++                  onTap: () {
++                    onPick(id);
++                    close(id);
++                  },
++                ),
++              ...?extra?.call(() => close(null)),
++              const SizedBox(height: 4),
++            ]);
++          },
++        ),
++      ),
++    );
++  }
++
++  /// Auto-live delay: a sure verse waits on a countdown card (Cancel / Now) before it goes live.
++  Widget _delayChip() {
++    final a = AiAssist.to;
++    final d = a.liveDelay.value;
++    return _choiceChip(
++      label: 'Delay · ${delayLabel(d)}',
++      icon: Icons.timer_outlined,
++      selected: d > 0,
++      tooltip: 'A verse that goes live by itself waits this long on a card first, so you can cancel it (Esc)',
++      heading: 'Before a verse goes live by itself',
++      options: const [
++        ('0', 'At once', 'No waiting'),
++        ('1', '1 second', 'A quick look'),
++        ('2', '2 seconds', 'Time to press Esc'),
++        ('3', '3 seconds', 'Time to read it'),
++        ('5', '5 seconds', 'Careful'),
++      ],
++      current: '$d',
++      onPick: (id) => a.setLiveDelay(int.parse(id)),
++      extra: (close) => [
++        MenuItemRow(
++          index: 6,
++          title: 'Forget what it learned',
++          subtitle: a.learnedCount == 0 ? 'Nothing learned yet' : 'From ${a.learnedCount} verses you took or turned down',
++          icon: Icons.restart_alt_rounded,
++          onTap: a.learnedCount == 0
++              ? null
++              : () {
++                  a.forget();
++                  close();
++                },
++        ),
++      ],
++    );
++  }
++
++  /// Voice commands from the sermon microphone.
++  Widget _voiceChip() {
++    final a = AiAssist.to;
++    const options = [
++      ('off', 'Off', 'Only verses and words are listened for'),
++      ('short', 'Short phrases', '"Next slide", "go back", "clear the screen", "switch to NIV", "show song Way Maker", said on their own'),
++      ('wake', 'After "Hey Xpro"', '"Hey Xpro, next slide": safest in a lively sermon'),
++    ];
++    final cur = options.firstWhere((o) => o.$1 == a.voiceMode.value, orElse: () => options.first);
++    return _choiceChip(
++      label: 'Voice · ${cur.$2}',
++      icon: Icons.record_voice_over_outlined,
++      selected: a.voiceMode.value != 'off',
++      tooltip: 'Run the screens by voice: next, back, clear, black, logo, switch Bible version, show a song, go live',
++      heading: 'Voice commands',
++      options: options,
++      current: a.voiceMode.value,
++      onPick: a.setVoiceMode,
++    );
++  }
++
++  /// Songs mode: a library song being sung that is not live.
++  Widget _songLoadChip() {
++    final a = AiAssist.to;
++    const options = [
++      ('ask', 'Ask', 'A card offers to load it live'),
++      ('auto', 'Load by itself', 'It goes live at the part being sung'),
++      ('off', 'Off', 'Only listed in the matches'),
++    ];
++    final cur = options.firstWhere((o) => o.$1 == a.songLoad.value, orElse: () => options.first);
++    return _choiceChip(
++      label: 'New songs · ${cur.$2}',
++      icon: Icons.library_music_outlined,
++      selected: a.songLoad.value != 'off',
++      tooltip: 'When a song from the library is sung but is not the live one (out of order, or not in the schedule)',
++      heading: 'Songs not live',
++      options: options,
++      current: a.songLoad.value,
++      onPick: a.setSongLoad,
++    );
++  }
++
+   Widget _controls(Cockpit k) {
+     return Obx(() {
+       final on = l.listening.value;
+@@ -145,7 +269,8 @@ class _DetectPanelState extends State<DetectPanel> {
+                 ),
+               ),
+             ),
+-          ] else
++            _delayChip(),
++          ] else ...[
+             StudioChip(
+               label: SongFollower.to.following.value.isEmpty ? 'Follow singing' : 'Following · ${SongFollower.to.following.value}',
+               icon: Icons.queue_music_rounded,
+@@ -153,6 +278,9 @@ class _DetectPanelState extends State<DetectPanel> {
+               tooltip: 'The live song moves to the slide being sung',
+               onTap: () => SongFollower.to.on.toggle(),
+             ),
++            _songLoadChip(),
++          ],
++          _voiceChip(),
+           // The words on the screens light up as they are read or sung.
+           StudioChip(
+             label: 'Highlight words',
+diff --git a/lib/screens/operator/dock_view.dart b/lib/screens/operator/dock_view.dart
+index 89a2168..37a8561 100644
+--- a/lib/screens/operator/dock_view.dart
++++ b/lib/screens/operator/dock_view.dart
+@@ -1,12 +1,17 @@
++import 'dart:io';
++
+ import 'package:flutter/material.dart';
+ import 'package:get/get.dart';
+ 
+ import '../../controllers/dock.dart';
+ import '../../core/cockpit.dart';
++import '../../services/output_history.dart';
+ import '../../widgets/animated_menu.dart';
+ import '../../widgets/glass.dart';
+ import '../../widgets/cockpit_widgets.dart';
++import 'cues_panel.dart';
+ import 'library_panel.dart';
++import 'points_panel.dart';
+ import 'detect_panel.dart';
+ import 'live_panels.dart';
+ import 'schedule_panel.dart';
+@@ -26,11 +31,31 @@ Widget _panelBody(String id) => switch (id) {
+       'announce' => const AnnouncePanel(),
+       'detect' => const DetectPanel(),
+       'queue' => const SchedulePanel(),
++      'cues' => const CuesPanel(),
++      'points' => const PointsPanel(),
+       _ => const SizedBox.shrink(),
+     };
+ 
+-/// The console: two rows of places, each holding panels as tabs. Lines between places can be dragged
+-/// (unless the layout is locked); empty places disappear and the others take the room.
++/// What is carried while a panel's tab is dragged.
++class DockDrag {
++  const DockDrag(this.panel, this.from);
++
++  final String panel;
++  final String from;
++}
++
++/// Height of a place's header; a folded place takes only this much.
++const double _headerHeight = 38;
++const double _foldedHeight = 40;
++
++/// Each place keeps its widgets (scroll positions, search boxes…) when the layout around it changes.
++final Map<String, GlobalKey> _slotKeys = {};
++GlobalKey _slotKey(String id) => _slotKeys.putIfAbsent(id, () => GlobalKey(debugLabel: 'dock-$id'));
++
++bool _folded(DockNode n) => n is DockSlot ? n.collapsed : (n as DockSplit).children.every(_folded);
++
++/// The console: places holding panels as tabs, laid out in splits that can take any shape.
++/// Drag a tab onto a place or its edge to move it; drag the lines between places to resize.
+ class DockArea extends StatelessWidget {
+   const DockArea({super.key});
+ 
+@@ -39,33 +64,68 @@ class DockArea extends StatelessWidget {
+     final d = DockController.to;
+     return Obx(() {
+       d.version.value;
+-      final top = d.slots.where((s) => s.row == 0 && s.panels.isNotEmpty).toList();
+-      final bottom = d.slots.where((s) => s.row == 1 && s.panels.isNotEmpty).toList();
+-      return LayoutBuilder(builder: (_, box) {
+-        Widget row(List<DockSlot> slots) => LayoutBuilder(builder: (_, rb) {
+-              final children = <Widget>[];
+-              for (var i = 0; i < slots.length; i++) {
+-                if (i > 0) children.add(_Splitter(vertical: true, onDrag: (dx) => d.resize(slots[i - 1].id, slots[i].id, dx, rb.maxWidth)));
+-                children.add(Expanded(flex: (slots[i].flex * 100).round().clamp(1, 1 << 20), child: _SlotView(slot: slots[i])));
+-              }
+-              return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+-            });
+-        // A row where every place is folded takes only its headers' height.
+-        bool folded(List<DockSlot> r) => r.isNotEmpty && r.every((s) => s.collapsed);
+-        if (top.isEmpty && bottom.isEmpty) {
+-          return Center(child: Text('Every panel is hidden. Choose panels in DOCKS at the top.', style: TextStyle(color: Cockpit.of(context).muted)));
++      final root = d.root.value;
++      final dragging = d.dragging.value != null;
++      final max = d.maximized.value;
++      final shown = d.slots.where((s) => s.panels.isNotEmpty).toList();
++      if (shown.isEmpty) {
++        return Center(child: Text('Every panel is hidden. Choose panels in DOCKS at the top.', style: TextStyle(color: Cockpit.of(context).muted)));
++      }
++      final maxSlot = max == null ? null : shown.firstWhereOrNull((s) => s.id == max);
++      return Stack(fit: StackFit.expand, children: [
++        maxSlot != null ? _SlotView(key: _slotKey(maxSlot.id), slot: maxSlot) : _NodeView(node: root),
++        // While a tab is dragged: the rim of the console takes a full-height column or full-width row.
++        if (dragging && maxSlot == null) ...const [
++          Positioned(left: 0, top: 0, bottom: 0, width: 18, child: _EdgeTarget(zone: DockZone.left)),
++          Positioned(right: 0, top: 0, bottom: 0, width: 18, child: _EdgeTarget(zone: DockZone.right)),
++          Positioned(left: 18, right: 18, top: 0, height: 14, child: _EdgeTarget(zone: DockZone.top)),
++          Positioned(left: 18, right: 18, bottom: 0, height: 14, child: _EdgeTarget(zone: DockZone.bottom)),
++        ],
++      ]);
++    });
++  }
++}
++
++class _NodeView extends StatelessWidget {
++  const _NodeView({required this.node});
++
++  final DockNode node;
++
++  @override
++  Widget build(BuildContext context) {
++    final n = node;
++    return n is DockSlot ? _SlotView(key: _slotKey(n.id), slot: n) : _SplitView(split: n as DockSplit);
++  }
++}
++
++/// Parts side by side or one above the other, with a line between each two to resize them.
++class _SplitView extends StatelessWidget {
++  const _SplitView({required this.split});
++
++  final DockSplit split;
++
++  @override
++  Widget build(BuildContext context) {
++    final d = DockController.to;
++    final horizontal = split.axis == Axis.horizontal;
++    return LayoutBuilder(builder: (_, box) {
++      final extent = horizontal ? box.maxWidth : box.maxHeight;
++      final kids = split.children;
++      final children = <Widget>[];
++      for (var i = 0; i < kids.length; i++) {
++        if (i > 0) {
++          children.add(_Splitter(vertical: horizontal, onDrag: (delta) => d.resize(split.id, i, delta, extent)));
++        }
++        final c = kids[i];
++        final view = _NodeView(node: c);
++        if (!horizontal && _folded(c)) {
++          // A folded part above or below others takes only its header's height.
++          children.add(SizedBox(height: _foldedHeight, child: view));
++        } else {
++          children.add(Expanded(flex: (c.flex * 100).round().clamp(1, 1 << 20), child: view));
+         }
+-        if (top.isEmpty) return row(bottom);
+-        if (bottom.isEmpty) return row(top);
+-        if (folded(top)) return Column(children: [SizedBox(height: 40, child: row(top)), const SizedBox(height: 8), Expanded(child: row(bottom))]);
+-        if (folded(bottom)) return Column(children: [Expanded(child: row(top)), const SizedBox(height: 8), SizedBox(height: 40, child: row(bottom))]);
+-        final h = box.maxHeight;
+-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+-          SizedBox(height: (h - 8) * d.topShare.value, child: row(top)),
+-          _Splitter(vertical: false, onDrag: (dy) => d.setTopShare(d.topShare.value + dy / h)),
+-          Expanded(child: row(bottom)),
+-        ]);
+-      });
++      }
++      return Flex(direction: split.axis, crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+     });
+   }
+ }
+@@ -97,23 +157,67 @@ class _Splitter extends StatelessWidget {
+   }
+ }
+ 
+-/// One place: a header with the tabs, the ☰ menu and the fold arrow, then the panel in front.
+-class _SlotView extends StatelessWidget {
+-  const _SlotView({required this.slot});
++/// One place: a header with the tabs, the ⤢ button, the ☰ menu and the fold arrow, then the panel in front.
++/// It is also a drop target: while a tab is dragged over it, it shows where the panel would go.
++class _SlotView extends StatefulWidget {
++  const _SlotView({super.key, required this.slot});
+ 
+   final DockSlot slot;
+ 
++  @override
++  State<_SlotView> createState() => _SlotViewState();
++}
++
++class _SlotViewState extends State<_SlotView> {
++  DockZone? _zone;
++  DateTime? _lastUp;
++  Offset? _lastUpAt;
++
++  /// Which part of the place the pointer is over: the header and the middle add a tab, the edges split.
++  DockZone _zoneAt(Offset global) {
++    final rb = context.findRenderObject() as RenderBox?;
++    if (rb == null || !rb.hasSize || widget.slot.collapsed) return DockZone.center;
++    final p = rb.globalToLocal(global);
++    if (p.dy <= _headerHeight + 2) return DockZone.center;
++    final w = rb.size.width, h = rb.size.height;
++    final options = <(DockZone, double)>[
++      (DockZone.left, p.dx / w),
++      (DockZone.right, 1 - p.dx / w),
++      (DockZone.top, (p.dy - _headerHeight) / (h - _headerHeight)),
++      (DockZone.bottom, 1 - p.dy / h),
++    ]..sort((a, b) => a.$2.compareTo(b.$2));
++    return options.first.$2 < 0.28 ? options.first.$1 : DockZone.center;
++  }
++
++  void _setZone(DockZone? z) {
++    if (z != _zone && mounted) setState(() => _zone = z);
++  }
++
++  /// Double-click on the header fills the console with this place (a Listener, so single clicks on tabs stay instant).
++  void _onHeaderUp(PointerUpEvent e) {
++    final now = DateTime.now();
++    if (_lastUp != null && now.difference(_lastUp!) < const Duration(milliseconds: 320) && (e.position - _lastUpAt!).distance < 6) {
++      _lastUp = null;
++      DockController.to.toggleMaximized(widget.slot.id);
++      return;
++    }
++    _lastUp = now;
++    _lastUpAt = e.position;
++  }
++
+   @override
+   Widget build(BuildContext context) {
+     final k = Cockpit.of(context);
+     final d = DockController.to;
+-    final active = slot.panels[slot.active.clamp(0, slot.panels.length - 1)];
+-    return Glass(
++    final slot = widget.slot;
++    final active = slot.activePanel;
++    final isMax = d.maximized.value == slot.id;
++    final card = Glass(
+       radius: k.radius,
+       border: k.apple && !k.isDark && !k.glass ? Colors.transparent : null,
+       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+         Container(
+-          height: 38,
++          height: _headerHeight,
+           padding: const EdgeInsets.only(left: 10, right: 4),
+           decoration: BoxDecoration(
+             // A faint sheen on the header, so each panel reads as a card.
+@@ -128,13 +232,23 @@ class _SlotView extends StatelessWidget {
+           ),
+           child: Row(children: [
+             Expanded(
+-              child: SingleChildScrollView(
+-                scrollDirection: Axis.horizontal,
+-                child: Row(children: [
+-                  for (var i = 0; i < slot.panels.length; i++) _Tab(slot: slot, index: i, active: i == slot.active),
+-                ]),
++              child: Listener(
++                behavior: HitTestBehavior.translucent,
++                onPointerUp: _onHeaderUp,
++                child: SingleChildScrollView(
++                  scrollDirection: Axis.horizontal,
++                  child: Row(children: [
++                    for (var i = 0; i < slot.panels.length; i++) _Tab(slot: slot, index: i, active: i == slot.active),
++                    _TabEnd(slot: slot),
++                  ]),
++                ),
+               ),
+             ),
++            _HeaderButton(
++              tooltip: isMax ? 'Back to the layout (double-click the header)' : 'Fill the console (double-click the header)',
++              icon: isMax ? Icons.close_fullscreen_rounded : Icons.open_in_full_rounded,
++              onTap: () => d.toggleMaximized(slot.id),
++            ),
+             _PanelMenu(slot: slot, panel: active),
+             Tooltip(
+               message: slot.collapsed ? 'Unfold' : 'Fold',
+@@ -173,9 +287,133 @@ class _SlotView extends StatelessWidget {
+           ),
+       ]),
+     );
++
++    return DragTarget<DockDrag>(
++      onWillAcceptWithDetails: (det) => !d.locked.value,
++      onMove: (det) => _setZone(_zoneAt(det.offset)),
++      onLeave: (_) => _setZone(null),
++      onAcceptWithDetails: (det) {
++        final z = _zoneAt(det.offset);
++        _setZone(null);
++        d.drop(det.data.panel, slot.id, z);
++      },
++      builder: (context, candidates, _) => Stack(fit: StackFit.expand, children: [
++        card,
++        if (_zone != null && candidates.isNotEmpty)
++          Positioned.fill(child: IgnorePointer(child: _DropHint(zone: _zone!, alone: candidates.first?.from == slot.id && slot.panels.length == 1))),
++      ]),
++    );
++  }
++}
++
++/// Shows where a dropped panel would go: the whole place (a new tab) or the half on one side (a new place).
++class _DropHint extends StatelessWidget {
++  const _DropHint({required this.zone, required this.alone});
++
++  final DockZone zone;
++
++  /// The panel is the only one in this place: dropping here changes nothing.
++  final bool alone;
++
++  @override
++  Widget build(BuildContext context) {
++    final k = Cockpit.of(context);
++    final color = alone ? k.muted : k.brand;
++    final (label, icon) = switch (zone) {
++      DockZone.center => ('Add as a tab', Icons.tab_rounded),
++      DockZone.left => ('New place on the left', Icons.border_left_rounded),
++      DockZone.right => ('New place on the right', Icons.border_right_rounded),
++      DockZone.top => ('New place above', Icons.border_top_rounded),
++      DockZone.bottom => ('New place below', Icons.border_bottom_rounded),
++    };
++    return LayoutBuilder(builder: (_, box) {
++      final w = box.maxWidth, h = box.maxHeight;
++      final r = switch (zone) {
++        DockZone.center => Rect.fromLTWH(0, 0, w, h),
++        DockZone.left => Rect.fromLTWH(0, 0, w / 2, h),
++        DockZone.right => Rect.fromLTWH(w / 2, 0, w / 2, h),
++        DockZone.top => Rect.fromLTWH(0, 0, w, h / 2),
++        DockZone.bottom => Rect.fromLTWH(0, h / 2, w, h / 2),
++      };
++      return Stack(children: [
++        AnimatedPositioned.fromRect(
++          rect: r.deflate(4),
++          duration: const Duration(milliseconds: 170),
++          curve: Curves.easeOutCubic,
++          child: Container(
++            decoration: BoxDecoration(
++              color: color.withValues(alpha: 0.16),
++              border: Border.all(color: color.withValues(alpha: 0.85), width: 2),
++              borderRadius: BorderRadius.circular(k.radius),
++            ),
++            alignment: Alignment.center,
++            child: alone
++                ? null
++                : FittedBox(
++                    fit: BoxFit.scaleDown,
++                    child: Container(
++                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
++                      decoration: BoxDecoration(color: k.panel.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(20)),
++                      child: Row(mainAxisSize: MainAxisSize.min, children: [
++                        Icon(icon, size: 15, color: color),
++                        const SizedBox(width: 6),
++                        Text(label, style: TextStyle(color: k.text, fontSize: 12, fontWeight: FontWeight.w600)),
++                      ]),
++                    ),
++                  ),
++          ),
++        ),
++      ]);
++    });
++  }
++}
++
++/// A strip on the rim of the console, shown while a tab is dragged: drop here for a full-height
++/// column (left/right) or a full-width row (top/bottom).
++class _EdgeTarget extends StatelessWidget {
++  const _EdgeTarget({required this.zone});
++
++  final DockZone zone;
++
++  @override
++  Widget build(BuildContext context) {
++    final k = Cockpit.of(context);
++    final d = DockController.to;
++    final side = zone == DockZone.left || zone == DockZone.right;
++    return DragTarget<DockDrag>(
++      onWillAcceptWithDetails: (_) => !d.locked.value,
++      onAcceptWithDetails: (det) => d.dropAtEdge(det.data.panel, zone),
++      builder: (context, candidates, _) {
++        final over = candidates.isNotEmpty;
++        return Tooltip(
++          message: side ? 'Full-height column' : 'Full-width row',
++          child: AnimatedContainer(
++            duration: const Duration(milliseconds: 160),
++            decoration: BoxDecoration(
++              color: k.brand.withValues(alpha: over ? 0.55 : 0.14),
++              borderRadius: BorderRadius.circular(6),
++            ),
++            child: Center(
++              child: Icon(
++                switch (zone) {
++                  DockZone.left => Icons.chevron_left_rounded,
++                  DockZone.right => Icons.chevron_right_rounded,
++                  DockZone.top => Icons.expand_less_rounded,
++                  _ => Icons.expand_more_rounded,
++                },
++                size: side ? 16 : 12,
++                color: k.text.withValues(alpha: over ? 0.95 : 0.5),
++              ),
++            ),
++          ),
++        );
++      },
++    );
+   }
+ }
+ 
++/// A tab: click to bring the panel to the front, drag it to another place or along the header.
++/// Dropping another tab on it puts that tab just before it.
+ class _Tab extends StatelessWidget {
+   const _Tab({required this.slot, required this.index, required this.active});
+ 
+@@ -186,11 +424,15 @@ class _Tab extends StatelessWidget {
+   @override
+   Widget build(BuildContext context) {
+     final k = Cockpit.of(context);
+-    final info = DockController.info(slot.panels[index]);
+-    return InkWell(
+-      onTap: () => DockController.to.activate(slot.id, index),
++    final d = DockController.to;
++    final panel = slot.panels[index];
++    final info = DockController.info(panel);
++    final locked = d.locked.value;
++    final label = InkWell(
++      mouseCursor: locked ? SystemMouseCursors.click : SystemMouseCursors.grab,
++      onTap: () => d.activate(slot.id, index),
+       child: SizedBox(
+-        height: 38,
++        height: _headerHeight,
+         child: Padding(
+           padding: const EdgeInsets.only(right: 14),
+           child: Stack(alignment: Alignment.center, children: [
+@@ -215,10 +457,121 @@ class _Tab extends StatelessWidget {
+         ),
+       ),
+     );
++
++    return DragTarget<DockDrag>(
++      onWillAcceptWithDetails: (det) => !d.locked.value && det.data.panel != panel,
++      onAcceptWithDetails: (det) => d.drop(det.data.panel, slot.id, DockZone.center, index: index),
++      builder: (context, candidates, _) => Row(mainAxisSize: MainAxisSize.min, children: [
++        _InsertMark(on: candidates.isNotEmpty),
++        Draggable<DockDrag>(
++          data: DockDrag(panel, slot.id),
++          maxSimultaneousDrags: locked ? 0 : 1,
++          dragAnchorStrategy: pointerDragAnchorStrategy,
++          onDragStarted: () => d.dragging.value = panel,
++          onDragEnd: (_) => d.dragging.value = null,
++          feedback: _DragChip(info: info, k: k),
++          childWhenDragging: Opacity(opacity: 0.35, child: label),
++          child: label,
++        ),
++      ]),
++    );
+   }
+ }
+ 
+-/// ☰ beside the tabs: hide this panel, move it to another place, or show another panel here.
++/// After the last tab: dropping a tab here puts it at the end of this place's tabs.
++class _TabEnd extends StatelessWidget {
++  const _TabEnd({required this.slot});
++
++  final DockSlot slot;
++
++  @override
++  Widget build(BuildContext context) {
++    final d = DockController.to;
++    return DragTarget<DockDrag>(
++      onWillAcceptWithDetails: (det) => !d.locked.value && !(det.data.from == slot.id && slot.panels.last == det.data.panel),
++      onAcceptWithDetails: (det) => d.drop(det.data.panel, slot.id, DockZone.center, index: slot.panels.length),
++      builder: (context, candidates, _) => SizedBox(
++        height: _headerHeight,
++        child: Row(mainAxisSize: MainAxisSize.min, children: [_InsertMark(on: candidates.isNotEmpty), const SizedBox(width: 40)]),
++      ),
++    );
++  }
++}
++
++/// The bar that shows where a dragged tab will be put among the tabs.
++class _InsertMark extends StatelessWidget {
++  const _InsertMark({required this.on});
++
++  final bool on;
++
++  @override
++  Widget build(BuildContext context) {
++    final k = Cockpit.of(context);
++    return AnimatedContainer(
++      duration: const Duration(milliseconds: 140),
++      curve: Curves.easeOutCubic,
++      width: on ? 3 : 0,
++      height: 22,
++      margin: EdgeInsets.only(right: on ? 8 : 0),
++      decoration: BoxDecoration(color: k.brand, borderRadius: BorderRadius.circular(2)),
++    );
++  }
++}
++
++/// What follows the pointer while a tab is dragged.
++class _DragChip extends StatelessWidget {
++  const _DragChip({required this.info, required this.k});
++
++  final DockPanelInfo info;
++  final Cockpit k;
++
++  @override
++  Widget build(BuildContext context) {
++    return Transform.translate(
++      offset: const Offset(12, 10),
++      child: Material(
++        color: Colors.transparent,
++        child: Container(
++          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
++          decoration: BoxDecoration(
++            color: k.panel,
++            borderRadius: BorderRadius.circular(10),
++            border: Border.all(color: k.brand, width: 1.5),
++            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 18, offset: const Offset(0, 6))],
++          ),
++          child: Row(mainAxisSize: MainAxisSize.min, children: [
++            Icon(info.icon, size: 16, color: k.brand),
++            const SizedBox(width: 8),
++            Text(info.title, style: TextStyle(color: k.text, fontSize: 12.5, fontWeight: FontWeight.w700)),
++          ]),
++        ),
++      ),
++    );
++  }
++}
++
++class _HeaderButton extends StatelessWidget {
++  const _HeaderButton({required this.tooltip, required this.icon, required this.onTap});
++
++  final String tooltip;
++  final IconData icon;
++  final VoidCallback onTap;
++
++  @override
++  Widget build(BuildContext context) {
++    final k = Cockpit.of(context);
++    return Tooltip(
++      message: tooltip,
++      child: InkWell(
++        borderRadius: BorderRadius.circular(4),
++        onTap: onTap,
++        child: Padding(padding: const EdgeInsets.all(6), child: Icon(icon, size: 15, color: k.muted)),
++      ),
++    );
++  }
++}
++
++/// ☰ beside the tabs: hide this panel, split it off, move it to another place, or show another panel here.
+ class _PanelMenu extends StatelessWidget {
+   const _PanelMenu({required this.slot, required this.panel});
+ 
+@@ -230,12 +583,13 @@ class _PanelMenu extends StatelessWidget {
+     final title = DockController.info(panel).title;
+     showAnimatedMenu<void>(
+       anchor: anchor,
+-      width: 260,
++      width: 270,
+       alignRight: true,
+       builder: (context, close) {
+         final locked = d.locked.value;
+         final hidden = [for (final p in DockController.panels) if (!d.isShown(p.id)) p];
+         final k = Cockpit.of(context);
++        final isMax = d.maximized.value == slot.id;
+         var i = 0;
+         void run(VoidCallback f) {
+           close();
+@@ -246,8 +600,19 @@ class _PanelMenu extends StatelessWidget {
+           padding: const EdgeInsets.symmetric(vertical: 6),
+           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+             MenuHeading(title, index: i++),
++            MenuItemRow(
++              index: i++,
++              title: isMax ? 'Back to the layout' : 'Fill the console',
++              icon: isMax ? Icons.close_fullscreen_rounded : Icons.open_in_full_rounded,
++              onTap: () => run(() => d.toggleMaximized(slot.id)),
++            ),
+             MenuItemRow(index: i++, title: 'Hide $title', icon: Icons.visibility_off_outlined, onTap: locked ? null : () => run(() => d.setShown(panel, false))),
+             if (!locked) ...[
++              if (slot.panels.length > 1) ...[
++                MenuHeading('Split off into a new place', index: i++),
++                MenuItemRow(index: i++, title: 'On the right', icon: Icons.border_right_rounded, onTap: () => run(() => d.drop(panel, slot.id, DockZone.right))),
++                MenuItemRow(index: i++, title: 'Below', icon: Icons.border_bottom_rounded, onTap: () => run(() => d.drop(panel, slot.id, DockZone.bottom))),
++              ],
+               MenuHeading('Move to', index: i++),
+               for (final (id, label) in d.places(except: slot.id))
+                 MenuItemRow(index: i++, title: label, icon: Icons.open_with_rounded, onTap: () => run(() => d.move(panel, id))),
+@@ -292,6 +657,30 @@ class _PanelMenu extends StatelessWidget {
+   }
+ }
+ 
++/// Asks for a workspace's name; null when cancelled.
++Future<String?> _askWorkspaceName(BuildContext context, String current) {
++  final ctl = TextEditingController(text: current);
++  return showDialog<String>(
++    context: context,
++    builder: (d) => AlertDialog(
++      title: const Text('Save the layout as a workspace'),
++      content: SizedBox(
++        width: 360,
++        child: TextField(
++          controller: ctl,
++          autofocus: true,
++          decoration: const InputDecoration(labelText: 'Name', hintText: 'Sunday Service'),
++          onSubmitted: (v) => Navigator.pop(d, v.trim().isEmpty ? null : v.trim()),
++        ),
++      ),
++      actions: [
++        TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
++        FilledButton(onPressed: () => Navigator.pop(d, ctl.text.trim().isEmpty ? null : ctl.text.trim()), child: const Text('Save')),
++      ],
++    ),
++  );
++}
++
+ /// DOCKS in the top bar: every panel with a tick. Untick to hide it, tick to bring it back.
+ /// The list drops down with an animation, its rows arriving one after another.
+ class DocksMenu extends StatelessWidget {
+@@ -320,6 +709,46 @@ class DocksMenu extends StatelessWidget {
+                 onTap: locked ? null : () => d.toggle(p.id),
+               ),
+             Staggered(index: i++, child: Divider(height: 10, color: Cockpit.of(context).line)),
++            MenuHeading('Workspaces', index: i++),
++            for (var w = 0; w < d.workspaceNames.length; w++)
++              MenuItemRow(
++                index: i++,
++                title: d.workspaceNames[w],
++                subtitle: w < 9 ? '${OutputHistory.mod}${Platform.isMacOS ? '⌥' : 'Alt+'}${w + 1}' : null,
++                icon: Icons.dashboard_customize_outlined,
++                checked: d.workspace.value == d.workspaceNames[w],
++                onTap: locked ? null : () => d.applyWorkspace(d.workspaceNames[w]),
++                trailing: IconButton(
++                  tooltip: 'Delete this workspace',
++                  visualDensity: VisualDensity.compact,
++                  icon: Icon(Icons.delete_outline_rounded, size: 16, color: Cockpit.of(context).muted),
++                  onPressed: () => d.deleteWorkspace(d.workspaceNames[w]),
++                ),
++              ),
++            MenuItemRow(
++              index: i++,
++              title: d.workspace.value.isEmpty ? 'Save this layout as a workspace…' : 'Save this layout…',
++              subtitle: d.workspace.value.isEmpty ? 'Sunday Service, Rehearsal, Midweek…' : 'Update "${d.workspace.value}" or save it under a new name',
++              icon: Icons.save_outlined,
++              onTap: () async {
++                close();
++                final name = await _askWorkspaceName(anchor, d.workspace.value);
++                if (name != null) d.saveWorkspace(name);
++              },
++            ),
++            Staggered(index: i++, child: Divider(height: 10, color: Cockpit.of(context).line)),
++            if (!locked)
++              Staggered(
++                index: i++,
++                child: Padding(
++                  padding: const EdgeInsets.fromLTRB(14, 2, 14, 6),
++                  child: Text(
++                    'Tip: drag a panel\'s tab onto another panel to add it as a tab, or onto its edge to split. '
++                    'Drop it on the rim of the console for a full column or row. Double-click a header to fill the console.',
++                    style: TextStyle(color: Cockpit.of(context).muted, fontSize: 11, height: 1.35),
++                  ),
++                ),
++              ),
+             MenuItemRow(index: i++, title: 'Reset layout', icon: Icons.restart_alt_rounded, onTap: locked ? null : d.reset),
+             MenuItemRow(
+               index: i++,
+diff --git a/lib/screens/operator/library_panel.dart b/lib/screens/operator/library_panel.dart
+index 222bd8c..9a5328a 100644
+--- a/lib/screens/operator/library_panel.dart
++++ b/lib/screens/operator/library_panel.dart
+@@ -7,6 +7,7 @@ import 'package:get/get.dart';
+ import '../../controllers/bible_style.dart';
+ import '../../controllers/presenter.dart';
+ import '../../data/song_import.dart';
++import '../../data/song_migration.dart';
+ import '../../core/cockpit.dart';
+ import '../../core/fonts.dart';
+ import '../../data/models.dart';
+@@ -14,6 +15,7 @@ import '../../services/easyworship_reader.dart';
+ import '../../services/file_chooser.dart';
+ import '../../services/media_store.dart';
+ import '../../services/presentation_import.dart';
++import '../../services/slide_deck.dart';
+ import '../../services/verse_listener.dart';
+ import '../../services/song_follower.dart';
+ import '../../services/connect_hub.dart';
+@@ -23,6 +25,7 @@ import '../../widgets/motion.dart';
+ import 'bible_panel.dart';
+ import 'bible_popovers.dart';
+ import 'video_trim_dialog.dart';
++import 'slide_editor.dart';
+ import 'song_editor.dart';
+ 
+ /// Left column: the song library and the Bible (media and slides come in phase 2).
+@@ -58,7 +61,11 @@ class _LibraryPanelState extends State<LibraryPanel> {
+       trailing: switch (_tab) {
+         'Songs' => null,
+         'Media' => CButton('Add', icon: Icons.add_photo_alternate_outlined, height: 30, tooltip: 'Add pictures and videos', onPressed: _addMedia),
+-        'Slides' => CButton('Import', icon: Icons.upload_file_rounded, height: 30, tooltip: 'PowerPoint, Keynote or PDF', onPressed: _importPresentation),
++        'Slides' => Row(mainAxisSize: MainAxisSize.min, children: [
++            CButton('New', icon: Icons.add_rounded, height: 30, tooltip: 'Design slides here: words, boxes, pictures, timing', onPressed: () => SlideEditor.open(context)),
++            const SizedBox(width: 6),
++            CButton('Import', icon: Icons.upload_file_rounded, height: 30, tooltip: 'PowerPoint, Keynote or PDF', onPressed: _importPresentation),
++          ]),
+         _ => null,
+       },
+       child: Expanded(
+@@ -363,7 +370,10 @@ class _LibraryPanelState extends State<LibraryPanel> {
+ 
+   Future<void> _importSongs() async {
+     try {
+-      final paths = await FileChooser.pickPaths(extensions: SongImport.extensions, prompt: 'Choose song files (SongSelect .txt / .usr, OpenLyrics .xml, ChordPro .pro)');
++      final paths = await FileChooser.pickPaths(
++        extensions: {...SongImport.extensions, ...SongMigration.extensions}.toList(),
++        prompt: 'Choose song files: ProPresenter (.pro, .pro6), FreeShow (.show), OpenSong, SongSelect (.txt, .usr), OpenLyrics (.xml), ChordPro',
++      );
+       if (paths.isEmpty) return;
+       final (added, skipped, failed) = await p.importSongs(paths);
+       final parts = [
+@@ -525,8 +535,8 @@ class _LibraryPanelState extends State<LibraryPanel> {
+                 child: Padding(
+                   padding: const EdgeInsets.all(12),
+                   child: Text(
+-                      'Import PowerPoint (.pptx), Keynote or PDF files — announcements, sermon slides, notices. '
+-                      'Each page becomes a slide that looks exactly like the original.',
++                      'Design slides with New, or import PowerPoint (.pptx), Keynote or PDF files — announcements, '
++                      'sermon slides, notices. Each page becomes a slide that looks exactly like the original.',
+                       textAlign: TextAlign.center,
+                       style: TextStyle(color: k.muted)),
+                 ),
+@@ -550,6 +560,13 @@ class _LibraryPanelState extends State<LibraryPanel> {
+                         fit: BoxFit.cover, cacheWidth: 240, errorBuilder: (_, __, ___) => const ColoredBox(color: Colors.black)),
+                     menu: [
+                       _MenuAction('Add to schedule', Icons.playlist_add_rounded, () => p.addToSchedule(ScheduleItem.presentation(name: pr.title, pages: pr.pages))),
++                      if (DeckStore.isDesigned(pr)) ...[
++                        _MenuAction('Edit slides', Icons.design_services_outlined, () => SlideEditor.open(context, edit: pr)),
++                        _MenuAction('Duplicate', Icons.copy_rounded, () async {
++                          await DeckStore.duplicate(pr);
++                          await p.refreshMedia();
++                        }),
++                      ],
+                       _MenuAction('Rename', Icons.edit_outlined, () => _renamePresentation(pr)),
+                       _MenuAction('Delete', Icons.delete_outline_rounded, () async {
+                         if (await _confirm('Delete “${pr.title}”?')) p.deletePresentation(pr);
+diff --git a/lib/screens/operator/operator_screen.dart b/lib/screens/operator/operator_screen.dart
+index 8d3f34a..d880986 100644
+--- a/lib/screens/operator/operator_screen.dart
++++ b/lib/screens/operator/operator_screen.dart
+@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
+ import 'package:get/get.dart';
+ 
+ import '../../controllers/account.dart';
++import '../../controllers/dock.dart';
+ import '../../controllers/led_wall.dart';
+ import '../../controllers/presenter.dart';
+ import '../../core/cockpit.dart';
+@@ -14,7 +15,9 @@ import '../../core/config.dart';
+ import '../../core/fonts.dart';
+ import '../../core/storage.dart';
+ import '../../services/crash_log.dart';
++import '../../services/ai_assist.dart';
+ import '../../services/hardware_control.dart';
++import '../../services/output_history.dart';
+ import '../../services/output_service.dart';
+ import '../../services/connect_hub.dart';
+ import '../../services/operator_link.dart';
+@@ -29,6 +32,8 @@ import 'account_screens.dart';
+ import 'church_tools.dart';
+ import 'team_dialog.dart';
+ import 'connect_dialog.dart';
++import 'ai_cards.dart';
++import 'command_palette.dart';
+ import 'dock_view.dart';
+ import 'message_dialog.dart';
+ import 'studio_panels.dart';
+@@ -89,13 +94,61 @@ class _OperatorScreenState extends State<OperatorScreen> {
+     super.dispose();
+   }
+ 
++  static const _digits = [
++    PhysicalKeyboardKey.digit1,
++    PhysicalKeyboardKey.digit2,
++    PhysicalKeyboardKey.digit3,
++    PhysicalKeyboardKey.digit4,
++    PhysicalKeyboardKey.digit5,
++    PhysicalKeyboardKey.digit6,
++    PhysicalKeyboardKey.digit7,
++    PhysicalKeyboardKey.digit8,
++    PhysicalKeyboardKey.digit9,
++  ];
++
+   /// Arrow keys / space / Esc / B / L drive the screens, unless the operator is typing.
+   KeyEventResult _onKey(KeyEvent e) {
+     if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
++    final hw = HardwareKeyboard.instance;
++    final mod = hw.isMetaPressed || hw.isControlPressed;
++    // ⌘K / Ctrl+K opens the search from anywhere, even from a text box.
++    if (e is KeyDownEvent && mod && e.logicalKey == LogicalKeyboardKey.keyK) {
++      CommandPalette.open(context);
++      return KeyEventResult.handled;
++    }
+     // Typing in any text box: the focus sits on the Focus widget inside the EditableText, so
+     // look up from it too (Space, L and B are letters there, not shortcuts).
+     final ctx = FocusManager.instance.primaryFocus?.context;
+     if (ctx != null && (ctx.widget is EditableText || ctx.findAncestorWidgetOfExactType<EditableText>() != null)) return KeyEventResult.ignored;
++    if (e is KeyDownEvent) {
++      // ⌘Z / Ctrl+Z undoes the last change on the screens; with Shift, redo.
++      if (mod && e.logicalKey == LogicalKeyboardKey.keyZ) {
++        hw.isShiftPressed ? OutputHistory.to.redo() : OutputHistory.to.undo();
++        return KeyEventResult.handled;
++      }
++      // Esc while a verse counts down to going live: cancel it (not "clear the words").
++      if (!hw.isShiftPressed && e.logicalKey == LogicalKeyboardKey.escape && AiAssist.to.cancelPending()) {
++        return KeyEventResult.handled;
++      }
++      // Shift+Esc: panic, everything to the logo.
++      if (hw.isShiftPressed && e.logicalKey == LogicalKeyboardKey.escape) {
++        OutputHistory.to.panic();
++        return KeyEventResult.handled;
++      }
++      // ⌘⌥1…9 / Ctrl+Alt+1…9: saved workspaces (by the key's place, since ⌥ changes the character).
++      if (mod && hw.isAltPressed) {
++        final n = _digits.indexOf(e.physicalKey);
++        if (n >= 0) {
++          final d = DockController.to;
++          if (n >= d.workspaceNames.length) {
++            Presenter.to.say('No workspace ${n + 1} yet: save one in DOCKS');
++          } else if (!d.applyWorkspace(d.workspaceNames[n])) {
++            Presenter.to.say('Unlock the layout to switch workspace');
++          }
++          return KeyEventResult.handled;
++        }
++      }
++    }
+     // Keys learned in Tools › Controllers (clickers, foot pedals, spare keys) come first.
+     if (HardwareControl.to.handleKey(e)) return KeyEventResult.handled;
+     final p = Presenter.to;
+@@ -144,7 +197,12 @@ class _OperatorScreenState extends State<OperatorScreen> {
+           ),
+         ),
+           // Verses found from what the preacher said, waiting for a yes.
+-          const Positioned(right: 18, bottom: 64, child: PhraseAsks()),
++          // Above them: a verse counting down before it goes live, a song being sung that is not live.
++          const Positioned(
++            right: 18,
++            bottom: 64,
++            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [AiCards(), PhraseAsks()]),
++          ),
+           // Team logins: the PIN pad over the console when nobody is signed in.
+           const TeamLock(),
+         ]),
+@@ -178,6 +236,8 @@ class _TopBar extends StatelessWidget {
+         const Wordmark(size: 14),
+         const SizedBox(width: 18),
+         const DocksMenu(),
++        const SizedBox(width: 8),
++        const _SearchPill(),
+         const SizedBox(width: 14),
+         Flexible(
+           child: Obx(() => Text(p.serviceName.value, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 12))),
+@@ -197,6 +257,8 @@ class _TopBar extends StatelessWidget {
+             const SizedBox(width: 6),
+             _WordToggle('LOGO', on: p.logo.value, tooltip: 'Show the church logo (L)', onTap: p.toggleLogo),
+             _WordToggle('BLACK', on: p.black.value, tooltip: 'Blank the screen (B)', onTap: p.toggleBlack),
++            _WordToggle('PANIC', on: false, tooltip: 'Everything off to the logo (Shift+Esc). Undo brings it back.', onTap: OutputHistory.to.panic),
++            const _UndoButton(),
+           ]);
+         }),
+         const SizedBox(width: 10),
+@@ -917,3 +979,72 @@ class _RecordButton extends StatelessWidget {
+     });
+   }
+ }
++
++/// The search box in the top bar: opens the command palette (⌘K / Ctrl+K).
++class _SearchPill extends StatefulWidget {
++  const _SearchPill();
++
++  @override
++  State<_SearchPill> createState() => _SearchPillState();
++}
++
++class _SearchPillState extends State<_SearchPill> {
++  bool _hover = false;
++
++  @override
++  Widget build(BuildContext context) {
++    final k = Cockpit.of(context);
++    return Tooltip(
++      message: 'Find and show anything: verses, songs, schedule, media, cues, actions',
++      waitDuration: const Duration(milliseconds: 500),
++      child: MouseRegion(
++        cursor: SystemMouseCursors.click,
++        onEnter: (_) => setState(() => _hover = true),
++        onExit: (_) => setState(() => _hover = false),
++        child: GestureDetector(
++          onTap: () => CommandPalette.open(context),
++          child: AnimatedContainer(
++            duration: const Duration(milliseconds: 160),
++            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
++            decoration: BoxDecoration(
++              color: k.text.withValues(alpha: _hover ? 0.09 : 0.05),
++              borderRadius: BorderRadius.circular(8),
++              border: Border.all(color: k.edge),
++            ),
++            child: Row(mainAxisSize: MainAxisSize.min, children: [
++              Icon(Icons.search_rounded, size: 15, color: k.muted),
++              const SizedBox(width: 6),
++              Text('Search', style: TextStyle(color: k.muted, fontSize: 12)),
++              const SizedBox(width: 10),
++              Text('${OutputHistory.mod}K', style: TextStyle(color: k.muted.withValues(alpha: 0.8), fontSize: 11, fontWeight: FontWeight.w600)),
++            ]),
++          ),
++        ),
++      ),
++    );
++  }
++}
++
++/// Undo in the top bar: back to what the screens showed before the last change.
++class _UndoButton extends StatelessWidget {
++  const _UndoButton();
++
++  @override
++  Widget build(BuildContext context) {
++    final k = Cockpit.of(context);
++    final h = OutputHistory.to;
++    return Obx(() {
++      final can = h.undoCount.value > 0;
++      final label = h.undoLabel.value;
++      final by = h.undoBy.value;
++      return Tooltip(
++        message: can ? 'Undo (${OutputHistory.mod}Z)${by.isEmpty ? '' : ' $by’s change'}: back to $label' : 'Nothing to undo',
++        child: IconButton(
++          visualDensity: VisualDensity.compact,
++          onPressed: can ? h.undo : null,
++          icon: Icon(Icons.undo_rounded, size: 18, color: can ? k.text : k.muted.withValues(alpha: 0.5)),
++        ),
++      );
++    });
++  }
++}
+diff --git a/lib/screens/operator/phrase_asks.dart b/lib/screens/operator/phrase_asks.dart
+index 952b8b3..12a618a 100644
+--- a/lib/screens/operator/phrase_asks.dart
++++ b/lib/screens/operator/phrase_asks.dart
+@@ -5,6 +5,7 @@ import 'package:get/get.dart';
+ import '../../controllers/presenter.dart';
+ import '../../core/cockpit.dart';
+ import '../../data/verse_detector.dart';
++import '../../services/ai_assist.dart';
+ import '../../services/verse_listener.dart';
+ import '../../widgets/cockpit_widgets.dart';
+ import '../../widgets/glass.dart';
+@@ -86,7 +87,10 @@ class _AskCard extends StatelessWidget {
+                     visualDensity: VisualDensity.compact,
+                     iconSize: 16,
+                     icon: Icon(CupertinoIcons.xmark, color: k.muted),
+-                    onPressed: () => l.dismissAsk(v),
++                    onPressed: () {
++                      AiAssist.to.learnReject(v.ref.label);
++                      l.dismissAsk(v);
++                    },
+                   ),
+                 ]),
+                 const SizedBox(height: 4),
+@@ -103,6 +107,7 @@ class _AskCard extends StatelessWidget {
+                   Expanded(
+                     child: CButton('Preview', icon: CupertinoIcons.eye, height: 32, color: k.brand, tooltip: 'Show it in the slides (not live)', onPressed: () {
+                       Presenter.to.showPassage(v.ref);
++                      AiAssist.to.learnAccept(v.ref.label);
+                       l.dismissAsk(v);
+                     }),
+                   ),
+@@ -110,6 +115,7 @@ class _AskCard extends StatelessWidget {
+                   Expanded(
+                     child: CButton('Show live', icon: CupertinoIcons.play_fill, height: 32, color: k.accent, filled: true, tooltip: 'Put it on the screens now', onPressed: () {
+                       Presenter.to.showPassage(v.ref, live: true);
++                      AiAssist.to.learnAccept(v.ref.label);
+                       l.dismissAsk(v);
+                     }),
+                   ),
+diff --git a/lib/screens/operator/schedule_panel.dart b/lib/screens/operator/schedule_panel.dart
+index 99a356a..079e7bd 100644
+--- a/lib/screens/operator/schedule_panel.dart
++++ b/lib/screens/operator/schedule_panel.dart
+@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
+ import 'package:get/get.dart';
+ 
+ import '../../controllers/presenter.dart';
++import '../../services/collab_sync.dart';
++import '../../services/operator_link.dart';
++import '../../services/service_templates.dart';
+ import '../../core/cockpit.dart';
+ import '../../core/fonts.dart';
+ import '../../data/models.dart';
+@@ -33,6 +36,14 @@ class SchedulePanel extends StatelessWidget {
+               _open(context);
+             case 'new':
+               p.newSchedule();
++            case 'template':
++              _fromTemplate(context);
++            case 'save_template':
++              _saveTemplate(context);
++            case 'follow':
++              CollabSync.to.setFollow(!CollabSync.to.followMain.value);
++            case 'takeover':
++              _confirmTakeOver(context);
+           }
+         },
+         itemBuilder: (_) => [
+@@ -40,6 +51,16 @@ class SchedulePanel extends StatelessWidget {
+           PopupMenuItem(value: 'save', child: Text('Save schedule', style: TextStyle(color: k.text))),
+           PopupMenuItem(value: 'open', child: Text('Open a saved schedule…', style: TextStyle(color: k.text))),
+           PopupMenuItem(value: 'new', child: Text('New empty schedule', style: TextStyle(color: k.text))),
++          if (p.joinedToMain)
++            CheckedPopupMenuItem(
++              value: 'follow',
++              checked: CollabSync.to.followMain.value,
++              child: Text('Use the main laptop’s schedule', style: TextStyle(color: k.text)),
++            ),
++          if (p.joinedToMain) PopupMenuItem(value: 'takeover', child: Text('Take over the screens…', style: TextStyle(color: k.text))),
++          const PopupMenuDivider(),
++          PopupMenuItem(value: 'template', child: Text('New from a template…', style: TextStyle(color: k.text))),
++          PopupMenuItem(value: 'save_template', child: Text('Save as a template…', style: TextStyle(color: k.text))),
+         ],
+       ),
+       child: Expanded(
+@@ -49,7 +70,21 @@ class SchedulePanel extends StatelessWidget {
+             child: Obx(() => Text(p.serviceName.value,
+                 maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.text, fontSize: 15, fontWeight: FontWeight.w700))),
+           ),
+-          const SizedBox(height: 10),
++          Obx(() {
++            p.version.value;
++            if (!CollabSync.to.following) return const SizedBox(height: 10);
++            return Padding(
++              padding: const EdgeInsets.only(top: 4, bottom: 8),
++              child: Row(children: [
++                Icon(Icons.groups_2_outlined, size: 14, color: k.cyan),
++                const SizedBox(width: 6),
++                Expanded(
++                  child: Text('Shared with the main laptop: changes here change everyone’s schedule',
++                      maxLines: 2, style: TextStyle(color: k.muted, fontSize: 11)),
++                ),
++              ]),
++            );
++          }),
+           Expanded(
+             child: Obx(() {
+               p.version.value;
+@@ -105,6 +140,127 @@ class SchedulePanel extends StatelessWidget {
+     if (name != null) p.renameService(name);
+   }
+ 
++  /// Hands the screens over to this joined laptop, on purpose.
++  static Future<void> _confirmTakeOver(BuildContext context) async {
++    final k = Cockpit.of(context);
++    final ok = await showSmoothDialog<bool>(
++      context: context,
++      builder: (ctx) => AlertDialog(
++        backgroundColor: k.panel,
++        title: Text('Take over the screens?', style: TextStyle(color: k.text)),
++        content: SizedBox(
++          width: 420,
++          child: Text(
++            'This laptop will drive the screens with the shared schedule and what is live now, and leave the main laptop. '
++            'Move the projector cable to this laptop, or point the TVs and rooms to it.',
++            style: TextStyle(color: k.muted),
++          ),
++        ),
++        actions: [
++          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
++          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Take over')),
++        ],
++      ),
++    );
++    if (ok == true) await CollabSync.to.takeOver();
++  }
++
++  /// Saves the schedule as a template to start from each week.
++  static Future<void> _saveTemplate(BuildContext context) async {
++    final k = Cockpit.of(context);
++    final p = Presenter.to;
++    if (p.schedule.isEmpty) {
++      p.say('Add items to the schedule first: the template keeps them.');
++      return;
++    }
++    final base = p.serviceName.value.split(' · ').first;
++    final ctl = TextEditingController(text: base);
++    final name = await showSmoothDialog<String>(
++      context: context,
++      builder: (ctx) => AlertDialog(
++        backgroundColor: k.panel,
++        title: Text('Save as a template', style: TextStyle(color: k.text)),
++        content: SizedBox(
++          width: 380,
++          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
++            Text('The ${p.schedule.length} items now in the schedule, to start each new service from.', style: TextStyle(color: k.muted, fontSize: 12)),
++            const SizedBox(height: 10),
++            TextField(
++              controller: ctl,
++              autofocus: true,
++              style: TextStyle(color: k.text),
++              decoration: const InputDecoration(labelText: 'Template name', hintText: 'Sunday Service'),
++              onSubmitted: (v) => Navigator.pop(ctx, v),
++            ),
++          ]),
++        ),
++        actions: [
++          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
++          TextButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('Save')),
++        ],
++      ),
++    );
++    if (name != null && name.trim().isNotEmpty) ServiceTemplates.to.saveCurrent(name);
++  }
++
++  /// Starts a new schedule from a template.
++  static Future<void> _fromTemplate(BuildContext context) async {
++    final k = Cockpit.of(context);
++    final t = ServiceTemplates.to;
++    final chosen = await showSmoothDialog<ServiceTemplate>(
++      context: context,
++      builder: (ctx) => AlertDialog(
++        backgroundColor: k.panel,
++        title: Text('New from a template', style: TextStyle(color: k.text)),
++        content: SizedBox(
++          width: 420,
++          height: 360,
++          child: Obx(() {
++            final list = t.templates.toList();
++            final mainList = CollabSync.to.following ? CollabSync.to.mainTemplates.toList() : const <String>[];
++            if (mainList.isNotEmpty) {
++              return ListView(children: [
++                Padding(padding: const EdgeInsets.only(bottom: 6), child: Text('On the main laptop', style: TextStyle(color: k.muted, fontSize: 12))),
++                for (final name in mainList)
++                  ListTile(
++                    leading: Icon(Icons.view_agenda_outlined, color: k.cyan),
++                    title: Text(name, style: TextStyle(color: k.text)),
++                    subtitle: Text('Starts a new service for everyone', style: TextStyle(color: k.muted)),
++                    onTap: () {
++                      OperatorLink.to.command('template.start', {'name': name});
++                      Navigator.pop(ctx);
++                    },
++                  ),
++              ]);
++            }
++            if (list.isEmpty) {
++              return Center(
++                child: Text('No templates yet. Build a schedule, then use “Save as a template…”.', textAlign: TextAlign.center, style: TextStyle(color: k.muted)),
++              );
++            }
++            return ListView(children: [
++              for (final x in list)
++                ListTile(
++                  leading: Icon(Icons.view_agenda_outlined, color: k.muted),
++                  title: Text(x.name, style: TextStyle(color: k.text)),
++                  subtitle: Text(
++                    '${x.items.length} items · ${x.items.take(4).map((i) => i.title).join(', ')}${x.items.length > 4 ? '…' : ''}',
++                    maxLines: 1,
++                    overflow: TextOverflow.ellipsis,
++                    style: TextStyle(color: k.muted),
++                  ),
++                  onTap: () => Navigator.pop(ctx, x),
++                  trailing: IconButton(tooltip: 'Delete the template', icon: Icon(Icons.delete_outline_rounded, color: k.red), onPressed: () => t.delete(x)),
++                ),
++            ]);
++          }),
++        ),
++        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
++      ),
++    );
++    if (chosen != null) t.start(chosen);
++  }
++
+   static Future<void> _open(BuildContext context) async {
+     final k = Cockpit.of(context);
+     final p = Presenter.to;
+@@ -215,6 +371,12 @@ class _ScheduleRowState extends State<_ScheduleRow> {
+                     Text(w.item.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: k.muted, fontSize: 11.5)),
+                 ]),
+               ),
++              // Who else has this item in their preview (other laptops working on the service).
++              for (final name in CollabSync.to.previewing(w.item.id).take(3))
++                Padding(
++                  padding: const EdgeInsets.only(right: 4),
++                  child: Tooltip(message: '$name is looking at this', child: CTag(name.length > 10 ? '${name.substring(0, 9)}…' : name, color: k.cyan, outline: true)),
++                ),
+               if (w.live) Padding(padding: const EdgeInsets.only(right: 4), child: CTag('LIVE', color: k.red)),
+               AnimatedOpacity(
+                 opacity: _hover ? 1 : 0,
+diff --git a/lib/screens/operator/sermon_summary_dialog.dart b/lib/screens/operator/sermon_summary_dialog.dart
+index c7b7dae..4efcb28 100644
+--- a/lib/screens/operator/sermon_summary_dialog.dart
++++ b/lib/screens/operator/sermon_summary_dialog.dart
+@@ -56,8 +56,14 @@ class _SermonSummaryDialogState extends State<SermonSummaryDialog> {
+ 
+   Future<void> _save(SermonRecap r, String ext) async {
+     final name = 'Sermon ${r.date.year}-${r.date.month.toString().padLeft(2, '0')}-${r.date.day.toString().padLeft(2, '0')}.$ext';
+-    final Uint8List bytes = ext == 'pdf' ? await SermonSummary.pdf(r) : Uint8List.fromList(utf8.encode(r.text));
+-    final path = await FileChooser.save(name: name, bytes: bytes, prompt: 'Save the sermon summary', mime: ext == 'pdf' ? 'application/pdf' : 'text/plain');
++    final Uint8List bytes = switch (ext) {
++      'pdf' => await SermonSummary.pdf(r),
++      'md' => Uint8List.fromList(utf8.encode(r.markdown)),
++      'doc' => Uint8List.fromList(utf8.encode(r.wordHtml)),
++      _ => Uint8List.fromList(utf8.encode(r.text)),
++    };
++    final mime = switch (ext) { 'pdf' => 'application/pdf', 'md' => 'text/markdown', 'doc' => 'application/msword', _ => 'text/plain' };
++    final path = await FileChooser.save(name: name, bytes: bytes, prompt: 'Save the sermon summary', mime: mime);
+     if (path != null && mounted) Toaster.show(context, 'Saved $path');
+   }
+ 
+@@ -213,6 +219,8 @@ class _SermonSummaryDialogState extends State<SermonSummaryDialog> {
+           CButton('Copy', icon: CupertinoIcons.doc_on_doc, height: 34, onPressed: () => _copy(r.text, 'Summary')),
+           CButton('Copy a social post', icon: CupertinoIcons.heart_fill, height: 34, color: SermonSummaryDialog.color, onPressed: () => _copy(r.post, 'Post')),
+           CButton('Save PDF', icon: CupertinoIcons.doc_richtext, height: 34, color: k.brand, onPressed: () => _save(r, 'pdf')),
++          CButton('Save for Word', icon: CupertinoIcons.doc_text, height: 34, onPressed: () => _save(r, 'doc')),
++          CButton('Save Markdown', icon: CupertinoIcons.number, height: 34, onPressed: () => _save(r, 'md')),
+           CButton('Save text', icon: CupertinoIcons.doc_plaintext, height: 34, onPressed: () => _save(r, 'txt')),
+           if (Get.isRegistered<ConnectHub>() && ConnectHub.to.active)
+             CButton('Send to the team', icon: CupertinoIcons.paperplane_fill, height: 34, color: k.green, onPressed: () async {
+diff --git a/lib/screens/operator/service_tools.dart b/lib/screens/operator/service_tools.dart
+index fc78a9d..9919d4e 100644
+--- a/lib/screens/operator/service_tools.dart
++++ b/lib/screens/operator/service_tools.dart
+@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
+ 
+ import '../../core/cockpit.dart';
+ import '../../widgets/motion.dart';
++import 'screens_dialog.dart';
+ import 'captions_dialog.dart';
+ import 'follow_dialog.dart';
+ import 'livestream_dialog.dart';
+@@ -33,6 +34,7 @@ class ServiceToolsDialog extends StatelessWidget {
+   static List<ServiceTool> get tools => [
+         ServiceTool(CupertinoIcons.captions_bubble_fill, 'Live captions', 'Subtitles of the sermon, translated', CaptionsDialog.color, CaptionsDialog.open),
+         ServiceTool(CupertinoIcons.qrcode_viewfinder, 'Follow along', 'A QR code for phones: verses, lyrics, notes', FollowDialog.color, FollowDialog.open),
++        ServiceTool(CupertinoIcons.rectangle_on_rectangle, 'Screens & overlays', 'Logo in the corner, social line, timer, test patterns', ScreensDialog.color, ScreensDialog.open),
+         ServiceTool(CupertinoIcons.dot_radiowaves_left_right, 'Livestream', 'NDI output and lower thirds for the stream', LivestreamDialog.color, LivestreamDialog.open),
+         ServiceTool(CupertinoIcons.music_mic, 'Band view', 'Chords, key and next part for musicians', BandDialog.color, BandDialog.open),
+         ServiceTool(CupertinoIcons.slider_horizontal_3, 'Controllers', 'Clickers, Stream Deck, MIDI pads, foot pedals', ControllersDialog.color, ControllersDialog.open),
+diff --git a/lib/screens/operator/song_editor.dart b/lib/screens/operator/song_editor.dart
+index e0f3e19..ee8faf2 100644
+--- a/lib/screens/operator/song_editor.dart
++++ b/lib/screens/operator/song_editor.dart
+@@ -4,6 +4,7 @@ import 'package:get/get.dart';
+ import '../../controllers/presenter.dart';
+ import '../../core/cockpit.dart';
+ import '../../core/fonts.dart';
++import '../../data/lyrics_tidy.dart';
+ import '../../data/models.dart';
+ import '../../widgets/cockpit_widgets.dart';
+ import '../../widgets/motion.dart';
+@@ -45,6 +46,19 @@ class _SongEditorState extends State<SongEditor> {
+         .join('\n\n'),
+   );
+   String _lyricsTab = 'primary';
++
++  /// The lyrics and order before "Tidy pasted lyrics", for "Undo tidy".
++  (String, String)? _beforeTidy;
++
++  void _tidy() {
++    final (lyrics, order) = LyricsTidy.tidy(_lyrics.text);
++    if (lyrics.trim().isEmpty) return;
++    setState(() {
++      _beforeTidy = (_lyrics.text, _arrangement.text);
++      _lyrics.text = lyrics;
++      if (order.isNotEmpty) _arrangement.text = order;
++    });
++  }
+   bool _saving = false;
+ 
+   @override
+@@ -191,6 +205,23 @@ class _SongEditorState extends State<SongEditor> {
+                         Text('Same headings as the primary lyrics, line for line', style: TextStyle(color: k.muted, fontSize: 11)),
+                       if (_lyricsTab == 'chords')
+                         Text('Chords in brackets before the word: [G]Amazing [C]grace. Only the band sees them.', style: TextStyle(color: k.muted, fontSize: 11)),
++                      if (_lyricsTab == 'primary') ...[
++                        if (_beforeTidy != null)
++                          TextButton.icon(
++                            onPressed: () => setState(() {
++                              _lyrics.text = _beforeTidy!.$1;
++                              _arrangement.text = _beforeTidy!.$2;
++                              _beforeTidy = null;
++                            }),
++                            icon: const Icon(Icons.undo_rounded, size: 16),
++                            label: const Text('Undo tidy'),
++                          ),
++                        Tooltip(
++                          message: 'For lyrics pasted from a website or a message: takes out chords and numbers, '
++                              'finds the chorus, verses, pre-chorus and bridge, and the order they are sung',
++                          child: TextButton.icon(onPressed: _tidy, icon: const Icon(Icons.auto_fix_high_rounded, size: 16), label: const Text('Tidy pasted lyrics')),
++                        ),
++                      ],
+                     ]),
+                     const SizedBox(height: 8),
+                     if (_lyricsTab == 'chords')
+diff --git a/lib/screens/operator/studio_panels.dart b/lib/screens/operator/studio_panels.dart
+index 9003b2a..8ea70c3 100644
+--- a/lib/screens/operator/studio_panels.dart
++++ b/lib/screens/operator/studio_panels.dart
+@@ -9,6 +9,7 @@ import '../../controllers/dock.dart';
+ import '../../controllers/presenter.dart';
+ import '../../core/cockpit.dart';
+ import '../../data/models.dart';
++import '../../services/sermon_points.dart';
+ import '../../services/output_service.dart';
+ import '../../services/file_chooser.dart';
+ import '../../services/transcript_export.dart';
+@@ -84,6 +85,32 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
+ 
+   String get _text => [for (final t in l.lines) '[${_clock(t.at)}] ${t.text}'].join('\n');
+ 
++  /// A line of the transcript: up as a quote, into the sermon points, or copied.
++  Future<void> _lineMenu(String text, Offset at) async {
++    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
++    final choice = await showMenu<String>(
++      context: context,
++      position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
++      items: const [
++        PopupMenuItem(value: 'live', child: Text('Show as a quote, live')),
++        PopupMenuItem(value: 'show', child: Text('Show as a quote in the slides')),
++        PopupMenuItem(value: 'point', child: Text('Add to the sermon points')),
++        PopupMenuItem(value: 'copy', child: Text('Copy')),
++      ],
++    );
++    switch (choice) {
++      case 'live':
++        SermonPoints.to.quote(text);
++      case 'show':
++        SermonPoints.to.quote(text, live: false);
++      case 'point':
++        SermonPoints.to.add(text);
++        DockController.to.reveal('points');
++      case 'copy':
++        Clipboard.setData(ClipboardData(text: text));
++    }
++  }
++
+   Future<void> _copy() async {
+     await Clipboard.setData(ClipboardData(text: _text));
+     Presenter.to.say('Transcript copied');
+@@ -147,12 +174,21 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
+                 ? Center(child: Text(on ? 'Listening…' : 'Transcript appears here', style: TextStyle(color: k.muted, fontSize: 12)))
+                 : ListView(controller: _scroll, children: [
+                     for (final t in lines)
+-                      Padding(
+-                        padding: const EdgeInsets.only(bottom: 6),
+-                        child: Text.rich(TextSpan(children: [
+-                          TextSpan(text: '${_clock(t.at)}  ', style: TextStyle(color: k.muted, fontSize: 10, fontFeatures: const [FontFeature.tabularFigures()])),
+-                          TextSpan(text: t.text, style: TextStyle(color: k.text, fontSize: 13, height: 1.35)),
+-                        ])),
++                      // Click a line: show it as a quote, add it to the sermon points, or copy it.
++                      MouseRegion(
++                        cursor: SystemMouseCursors.click,
++                        child: GestureDetector(
++                          behavior: HitTestBehavior.opaque,
++                          onTapUp: (d) => _lineMenu(t.text, d.globalPosition),
++                          onSecondaryTapUp: (d) => _lineMenu(t.text, d.globalPosition),
++                          child: Padding(
++                            padding: const EdgeInsets.only(bottom: 6),
++                            child: Text.rich(TextSpan(children: [
++                              TextSpan(text: '${_clock(t.at)}  ', style: TextStyle(color: k.muted, fontSize: 10, fontFeatures: const [FontFeature.tabularFigures()])),
++                              TextSpan(text: t.text, style: TextStyle(color: k.text, fontSize: 13, height: 1.35)),
++                            ])),
++                          ),
++                        ),
+                       ),
+                     if (partial.isNotEmpty)
+                       Text(partial, style: TextStyle(color: k.muted, fontSize: 13, fontStyle: FontStyle.italic, height: 1.35)),
+diff --git a/lib/screens/output/output_screens.dart b/lib/screens/output/output_screens.dart
+index 2f45e38..e8c0849 100644
+--- a/lib/screens/output/output_screens.dart
++++ b/lib/screens/output/output_screens.dart
+@@ -11,6 +11,7 @@ import '../../widgets/animated_logo.dart';
+ import '../../widgets/caption_bar.dart';
+ import '../../widgets/follow_qr_card.dart';
+ import '../../widgets/led_canvas.dart';
++import '../../widgets/screen_props_layer.dart';
+ import '../../widgets/slide_view.dart';
+ import '../../widgets/stage_view.dart';
+ import '../../data/stage_layout.dart';
+@@ -47,9 +48,18 @@ class MainOutputScreen extends StatelessWidget {
+         backgroundColor: Colors.black,
+         body: Obx(() => Stack(fit: StackFit.expand, children: [
+               SlideView(state: c.live.value, playVideo: true),
++              // The logo in the corner and the social line (Tools › Screens & overlays).
++              if (c.extras['props'] is Map)
++                Positioned.fill(
++                  child: ScreenPropsLayer(
++                    props: Map<String, dynamic>.from(c.extras['props'] as Map),
++                    hidden: c.live.value.black || c.live.value.logo,
++                  ),
++                ),
+               if (c.caption['on'] == true) Positioned.fill(child: IgnorePointer(child: CaptionBar(cap: Map<String, dynamic>.of(c.caption)))),
+               if (c.extras['follow'] is Map) Positioned.fill(child: IgnorePointer(child: FollowQrCard(follow: Map<String, dynamic>.from(c.extras['follow'] as Map)))),
+               _EmergencyCover(emergency: c.led.value.emergency, outputId: 'main'),
++              if (_testPattern(c, 'main') case final kind?) Positioned.fill(child: ScreenTestPattern(kind: kind)),
+               if (!c.connected.value) ...[
+                 const Center(child: FittedBox(fit: BoxFit.scaleDown, child: Padding(padding: EdgeInsets.all(60), child: AnimatedLogo(size: 80)))),
+                 Positioned(
+@@ -79,6 +89,7 @@ class StageOutputScreen extends StatelessWidget {
+           return Stack(fit: StackFit.expand, children: [
+             StageView(state: l, layout: StageLayout.fromJson(l.stageLayout), connected: c.connected.value),
+             _EmergencyCover(emergency: c.led.value.emergency, outputId: 'stage'),
++            if (_testPattern(c, 'stage') case final kind?) Positioned.fill(child: ScreenTestPattern(kind: kind)),
+           ]);
+         }),
+       ),
+@@ -86,6 +97,15 @@ class StageOutputScreen extends StatelessWidget {
+   }
+ }
+ 
++/// The test pattern this window shows ('grid', 'bars', 'white', 'black'), or null.
++String? _testPattern(OutputClient c, String window) {
++  final t = c.extras['test'];
++  if (t is! Map) return null;
++  final on = '${t['on'] ?? ''}';
++  if (on != window && on != 'both') return null;
++  return '${t['kind'] ?? 'grid'}';
++}
++
+ /// The emergency message over a main or stage window, when the operator includes it.
+ class _EmergencyCover extends StatelessWidget {
+   const _EmergencyCover({required this.emergency, required this.outputId});
+diff --git a/lib/services/activity_log.dart b/lib/services/activity_log.dart
+index 9308518..98f0486 100644
+--- a/lib/services/activity_log.dart
++++ b/lib/services/activity_log.dart
+@@ -40,6 +40,13 @@ class ActivityLog extends GetxService {
+   static String Function() currentName = () => '';
+   static String Function() currentRole = () => '';
+ 
++  /// Who is using this laptop now (team login or church account), or ''.
++  static String whoNow() {
++    var w = currentName();
++    if (w.isEmpty && Get.isRegistered<Account>() && Account.to.signedIn.value) w = Account.to.name.value;
++    return w;
++  }
++
+   final RxList<ActivityEntry> entries = <ActivityEntry>[].obs;
+   final List<ActivityEntry> _unsent = [];
+   Timer? _save;
+diff --git a/lib/services/hardware_control.dart b/lib/services/hardware_control.dart
+index e1b2c0c..0cb61a1 100644
+--- a/lib/services/hardware_control.dart
++++ b/lib/services/hardware_control.dart
+@@ -5,10 +5,12 @@ import 'package:get/get.dart';
+ import 'package:get_storage/get_storage.dart';
+ 
+ import '../controllers/presenter.dart';
++import 'cue_macros.dart';
+ import 'feature_pages.dart';
+ import 'follow_along.dart';
+ import 'hub_server.dart';
+ import 'live_captions.dart';
++import 'output_history.dart';
+ 
+ /// Something a button, key or pad can do.
+ class ControlAction {
+@@ -59,6 +61,12 @@ class HardwareControl extends GetxService {
+       ControlAction('fade', 'Fade out the video', () => cmd('fade')),
+       ControlAction('captions', 'Captions on the screen on / off', () => LiveCaptions.to.setOnMain(!LiveCaptions.to.onMain.value)),
+       ControlAction('qr', 'Follow-along QR code on / off', () => FollowAlong.to.setQrOnMain(!FollowAlong.to.qrOnMain.value)),
++      ControlAction('undo', 'Undo the last change on the screens', () => OutputHistory.to.undo()),
++      ControlAction('redo', 'Redo', () => OutputHistory.to.redo()),
++      ControlAction('panic', 'Panic: everything to the logo', () => OutputHistory.to.panic()),
++      // Every cue, so a key, a Stream Deck button or a MIDI pad can run it (/api/cmd/cue:<id>).
++      if (Get.isRegistered<CueMacros>())
++        for (final c in CueMacros.to.cues) ControlAction('cue:${c.id}', 'Cue · ${c.name}', () => CueMacros.to.run(c)),
+     ];
+   }
+ 
+diff --git a/lib/services/hub_server.dart b/lib/services/hub_server.dart
+index 3922dbf..eed31c0 100644
+--- a/lib/services/hub_server.dart
++++ b/lib/services/hub_server.dart
+@@ -52,6 +52,9 @@ class HubServer {
+   /// Each handler answers the request and returns true, or returns false to pass it on.
+   static final List<Future<bool> Function(HttpRequest req, bool trusted)> api = [];
+ 
++  /// Told about each file a second operator copied here (media name).
++  static void Function(String rel)? onUploaded;
++
+   final int port;
+ 
+   /// Current PIN for phones.
+@@ -203,7 +206,9 @@ class HubServer {
+     final res = req.response;
+     final rel = req.uri.queryParameters['name'] ?? '';
+     final ok = (req.connectionInfo?.remoteAddress.isLoopback ?? false) || req.headers.value('x-prox-pin') == pin();
+-    if (!ok || !MediaStore.isSafe(rel) || MediaStore.typeOf(rel).isEmpty) {
++    // Pictures and videos, and a designed deck's design.json / meta.json (its timing and title).
++    final deckFile = RegExp(r'^pres_[\w]+/(design|meta)\.json$').hasMatch(rel);
++    if (!ok || !MediaStore.isSafe(rel) || (MediaStore.typeOf(rel).isEmpty && !deckFile)) {
+       res.statusCode = ok ? HttpStatus.badRequest : HttpStatus.forbidden;
+       await req.drain<void>();
+       await res.close();
+@@ -216,6 +221,7 @@ class HubServer {
+       await req.cast<List<int>>().pipe(part.openWrite());
+       await part.rename(f.path);
+       res.statusCode = HttpStatus.ok;
++      onUploaded?.call(rel);
+     } catch (_) {
+       res.statusCode = HttpStatus.internalServerError;
+     }
+diff --git a/lib/services/operator_link.dart b/lib/services/operator_link.dart
+index ae08f0e..1f7a298 100644
+--- a/lib/services/operator_link.dart
++++ b/lib/services/operator_link.dart
+@@ -235,8 +235,17 @@ class OperatorLink extends GetxService {
+         for (final s in slides)
+           if (s.media.isNotEmpty) s.media,
+         if (theme != null && theme.bgMedia.isNotEmpty) theme.bgMedia,
++        // A deck designed in SoleXpro: its design (timing) and title go too, after the pictures.
++        for (final s in slides)
++          if (s.media.startsWith('pres_') && s.media.contains('/')) ...[
++            '${s.media.substring(0, s.media.indexOf('/'))}/meta.json',
++            '${s.media.substring(0, s.media.indexOf('/'))}/design.json',
++          ],
+       };
+ 
++  /// The PIN this laptop joined with (for the main laptop's /api/op/… calls).
++  String get pin => _pin;
++
+   /// Copies files the main laptop does not have yet.
+   Future<void> sendMedia(Iterable<String> files) async {
+     final base = 'http://${withPort(host.value)}';
+diff --git a/lib/services/sermon_summary.dart b/lib/services/sermon_summary.dart
+index 8dc26e7..757db9d 100644
+--- a/lib/services/sermon_summary.dart
++++ b/lib/services/sermon_summary.dart
+@@ -73,6 +73,39 @@ class SermonRecap {
+         if (songs.isNotEmpty) 'Songs: ${songs.join(', ')}',
+       ].join('\n').trim();
+ 
++  /// The recap in Markdown (for a website, a blog or notes apps).
++  String get markdown => [
++        '# ${title.isEmpty ? service : title}',
++        '',
++        '*$service · $day*',
++        '',
++        if (summary.isNotEmpty) ...[summary, ''],
++        if (points.isNotEmpty) ...['## Key points', '', for (final p in points) '- $p', ''],
++        if (scriptures.isNotEmpty) ...[
++          '## Scriptures',
++          '',
++          for (final (r, t) in scriptures) ...['**$r**', '', if (t.isNotEmpty) ...[for (final l in t.split('\n')) '> $l', ''], ''],
++        ],
++        if (aiScriptures.isNotEmpty) ...['Also mentioned: ${aiScriptures.join(', ')}', ''],
++        if (songs.isNotEmpty) '**Songs:** ${songs.join(', ')}',
++      ].join('\n').trim();
++
++  /// The recap as a document Word opens (and Google Docs, Pages and LibreOffice): saved as .doc.
++  String get wordHtml {
++    String esc(String s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('\n', '<br>');
++    return '''<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8">
++<title>${esc(title.isEmpty ? service : title)}</title>
++<style>body{font-family:Calibri,Arial,sans-serif;font-size:12pt;line-height:1.4}h1{font-size:20pt;margin-bottom:2pt}h2{font-size:14pt;margin-top:16pt}.sub{color:#666}blockquote{margin:4pt 0 10pt 18pt;color:#333}</style></head><body>
++<h1>${esc(title.isEmpty ? service : title)}</h1>
++<p class="sub">${esc(service)} · ${esc(day)}</p>
++${summary.isEmpty ? '' : '<p>${esc(summary)}</p>'}
++${points.isEmpty ? '' : '<h2>Key points</h2><ul>${points.map((p) => '<li>${esc(p)}</li>').join()}</ul>'}
++${scriptures.isEmpty ? '' : '<h2>Scriptures</h2>${scriptures.map((s) => '<p><b>${esc(s.$1)}</b></p>${s.$2.isEmpty ? '' : '<blockquote>${esc(s.$2)}</blockquote>'}').join()}'}
++${aiScriptures.isEmpty ? '' : '<p>Also mentioned: ${esc(aiScriptures.join(', '))}</p>'}
++${songs.isEmpty ? '' : '<p><b>Songs:</b> ${esc(songs.join(', '))}</p>'}
++</body></html>''';
++  }
++
+   /// A short version for WhatsApp, Instagram or Facebook.
+   String get post => [
+         '🙏 ${title.isEmpty ? service : title}',
+diff --git a/lib/services/service_log.dart b/lib/services/service_log.dart
+index 4771dea..17c190a 100644
+--- a/lib/services/service_log.dart
++++ b/lib/services/service_log.dart
+@@ -4,6 +4,7 @@ import 'package:get/get.dart';
+ import 'package:get_storage/get_storage.dart';
+ 
+ import '../controllers/presenter.dart';
++import 'sermon_points.dart';
+ import '../data/models.dart';
+ 
+ /// Something that went live during the service.
+@@ -127,6 +128,8 @@ class ServiceLog extends GetxService {
+   List<UsedScripture> get scriptures {
+     final out = <String, UsedScripture>{};
+     for (final e in entries.where((e) => e.kind == 'scripture')) {
++      // Sermon points and quotes are shown like scripture but are not Bible passages.
++      if (e.title == SermonPoints.itemTitle || e.title == SermonPoints.quoteTitle) continue;
+       final ref = e.group.isNotEmpty ? e.group : e.title;
+       if (ref.trim().isEmpty) continue;
+       final words = e.text.replaceAll(ParallelText.columnsMark, '').split(ParallelText.separator).first.trim();
+diff --git a/lib/services/team.dart b/lib/services/team.dart
+index a251152..6265ea2 100644
+--- a/lib/services/team.dart
++++ b/lib/services/team.dart
+@@ -80,8 +80,13 @@ class Team extends GetxService {
+     TeamPermission('media.manage', 'Add and delete pictures, videos and presentations', 'Presenting'),
+     TeamPermission('themes.edit', 'Create and change slide themes', 'Presenting'),
+     TeamPermission('stage.message', 'Send messages to the stage display', 'Presenting'),
++    TeamPermission('cues.run', 'Run cues', 'Presenting'),
++    TeamPermission('cues.edit', 'Make and change cues', 'Presenting'),
++    TeamPermission('slides.design', 'Design slides in the slide editor', 'Presenting'),
++    TeamPermission('voice.control', 'Turn on voice commands', 'Presenting'),
+     TeamPermission('outputs.manage', 'Open, close and set up output screens and NDI', 'Screens'),
+     TeamPermission('led.control', 'Control the LED wall', 'Screens'),
++    TeamPermission('screens.setup', 'Logo in the corner, social line and test patterns', 'Screens'),
+     TeamPermission('rooms.control', 'Run overflow rooms and campuses', 'Screens'),
+     TeamPermission('timer.control', 'Control the SOLEDAYO X timer', 'Screens'),
+     TeamPermission('bible.versions', 'Add and remove Bible versions and packs', 'Church'),
+@@ -98,8 +103,9 @@ class Team extends GetxService {
+         TeamRole(id: 'media', name: 'Media team', color: 0xFF6C7BFF, permissions: {
+           'live.control', 'schedule.edit', 'bible.show', 'songs.edit', 'media.manage', 'themes.edit', 'stage.message',
+           'outputs.manage', 'led.control', 'rooms.control', 'timer.control', 'announcements.manage', 'giving.show',
++          'cues.run', 'cues.edit', 'slides.design', 'voice.control', 'screens.setup',
+         }),
+-        TeamRole(id: 'music', name: 'Music team', color: 0xFF34C38F, permissions: {'live.control', 'songs.edit', 'stage.message'}),
++        TeamRole(id: 'music', name: 'Music team', color: 0xFF34C38F, permissions: {'live.control', 'songs.edit', 'stage.message', 'cues.run'}),
+         TeamRole(id: 'pastor', name: 'Pastor', color: 0xFFB98CFF, permissions: {
+           'live.control', 'bible.show', 'stage.message', 'sermons.manage', 'announcements.manage', 'activity.view',
+         }),
+@@ -181,9 +187,22 @@ class Team extends GetxService {
+   bool can(String perm) {
+     if (!enabled.value) return true;
+     final r = roleOf(current.value);
+-    return r != null && r.allows(perm);
++    if (r == null) return false;
++    if (r.allows(perm)) return true;
++    // Roles made before a permission existed: allowed with the permission it grew from.
++    final older = newerPermissions[perm];
++    return older != null && r.allows(older);
+   }
+ 
++  /// Permissions added later, and the older permission that allows them in roles made before.
++  static const newerPermissions = {
++    'cues.run': 'live.control',
++    'cues.edit': 'live.control',
++    'slides.design': 'media.manage',
++    'voice.control': 'live.control',
++    'screens.setup': 'outputs.manage',
++  };
++
+   bool get isAdmin => !enabled.value || (roleOf(current.value)?.allows('team.manage') ?? false);
+ 
+   /// Signs in by PIN. Returns the member, or null for a wrong PIN.
+diff --git a/macos/Podfile.lock b/macos/Podfile.lock
+index a0ef847..e98e58c 100644
+--- a/macos/Podfile.lock
++++ b/macos/Podfile.lock
+@@ -9,6 +9,8 @@ PODS:
+   - file_picker_darwin (1.0.0):
+     - Flutter
+     - FlutterMacOS
++  - flutter_tts (0.0.1):
++    - FlutterMacOS
+   - FlutterMacOS (1.0.0)
+   - media_kit_libs_macos_video (1.0.4):
+     - FlutterMacOS
+@@ -38,6 +40,7 @@ DEPENDENCIES:
+   - camera_macos (from `Flutter/ephemeral/.symlinks/plugins/camera_macos/macos`)
+   - desktop_drop (from `Flutter/ephemeral/.symlinks/plugins/desktop_drop/macos`)
+   - file_picker_darwin (from `Flutter/ephemeral/.symlinks/plugins/file_picker_darwin/darwin`)
++  - flutter_tts (from `Flutter/ephemeral/.symlinks/plugins/flutter_tts/macos`)
+   - FlutterMacOS (from `Flutter/ephemeral`)
+   - media_kit_libs_macos_video (from `Flutter/ephemeral/.symlinks/plugins/media_kit_libs_macos_video/macos`)
+   - media_kit_video (from `Flutter/ephemeral/.symlinks/plugins/media_kit_video/macos`)
+@@ -62,6 +65,8 @@ EXTERNAL SOURCES:
+     :path: Flutter/ephemeral/.symlinks/plugins/desktop_drop/macos
+   file_picker_darwin:
+     :path: Flutter/ephemeral/.symlinks/plugins/file_picker_darwin/darwin
++  flutter_tts:
++    :path: Flutter/ephemeral/.symlinks/plugins/flutter_tts/macos
+   FlutterMacOS:
+     :path: Flutter/ephemeral
+   media_kit_libs_macos_video:
+@@ -91,6 +96,7 @@ SPEC CHECKSUMS:
+   CwlCatchExceptionSupport: 54ccab8d8c78907b57f99717fb19d4cc3bce02dc
+   desktop_drop: 10a3e6a7fa9dbe350541f2574092fecfa345a07b
+   file_picker_darwin: 4c2b9a50ea44cb3b071381ea0cf48591bdd80251
++  flutter_tts: ae915565cc6948444b513acc8ee021993281e027
+   FlutterMacOS: d0db08ddef1a9af05a5ec4b724367152bb0500b1
+   media_kit_libs_macos_video: 85a23e549b5f480e72cae3e5634b5514bc692f65
+   media_kit_video: fa6564e3799a0a28bff39442334817088b7ca758

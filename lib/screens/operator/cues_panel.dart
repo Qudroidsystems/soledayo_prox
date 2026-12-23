@@ -7,8 +7,10 @@ import '../../core/cockpit.dart';
 import '../../services/collab_sync.dart';
 import '../../services/cue_macros.dart';
 import '../../services/hardware_control.dart';
+import '../../services/timed_cues.dart';
 import '../../widgets/cockpit_widgets.dart';
 import '../../widgets/motion.dart';
+import 'timed_cues_dialog.dart';
 
 /// The Cues panel: one big button per cue. Click to run; ⋯ to edit, copy or delete; drag to reorder.
 class CuesPanel extends StatelessWidget {
@@ -71,11 +73,29 @@ class CuesPanel extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-          child: TextButton.icon(
-            onPressed: () => CueEditor.open(context, null),
-            icon: const Icon(Icons.add_rounded, size: 18),
-            label: const Text('New cue'),
-          ),
+          child: Row(children: [
+            TextButton.icon(
+              onPressed: () => CueEditor.open(context, null),
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: const Text('New cue'),
+            ),
+            const Spacer(),
+            // Timed cues: the next one, and the dialog to set them.
+            Builder(builder: (context) {
+              final tc = TimedCues.to;
+              final next = tc.next.value;
+              final label = tc.pausedToday
+                  ? 'Timed: off today'
+                  : next == null
+                      ? 'Timed…'
+                      : 'Next ${next.time} · ${tc.cueOf(next)?.name ?? ''}';
+              return TextButton.icon(
+                onPressed: () => TimedCuesDialog.open(context),
+                icon: Icon(Icons.schedule_rounded, size: 16, color: tc.pausedToday ? k.amber : null),
+                label: Text(label, overflow: TextOverflow.ellipsis),
+              );
+            }),
+          ]),
         ),
       ]);
     });
@@ -268,6 +288,8 @@ class _CueEditorState extends State<CueEditor> {
         if (DockController.to.workspaceNames.isNotEmpty) args['name'] = DockController.to.workspaceNames.first;
       case CueField.action:
         args['id'] = 'captions';
+      case CueField.osc:
+        args['addr'] = '/';
       case CueField.media:
         final m = p.media.isEmpty ? null : p.media.first;
         if (m != null) {
@@ -489,6 +511,16 @@ class _StepRow extends StatelessWidget {
           for (final x in HardwareControl.actions)
             if (!x.id.startsWith('cue:') && x.id != 'undo' && x.id != 'panic') (x.id, x.label),
         ], '${a['id'] ?? ''}', (v) => a['id'] = v);
+      case CueField.osc:
+        return Row(children: [
+          Expanded(flex: 3, child: _text('addr', '/eos/cue/1/fire')),
+          const SizedBox(width: 6),
+          Expanded(flex: 2, child: _text('args', 'Values (optional)')),
+          const SizedBox(width: 6),
+          Expanded(flex: 2, child: _text('host', 'Desk address')),
+          const SizedBox(width: 6),
+          _text('port', 'Port', width: 64, number: true),
+        ]);
       case CueField.none:
         return const SizedBox.shrink();
     }

@@ -1,5 +1,0 @@
-# SOLEDAYO ProX server — keep settings and data private.
-Options -Indexes
-<FilesMatch "^(config\.php|config\.sample\.php)$">
-  Require all denied
-</FilesMatch>

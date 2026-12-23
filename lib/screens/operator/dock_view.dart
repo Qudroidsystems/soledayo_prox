@@ -11,6 +11,7 @@ import '../../widgets/glass.dart';
 import '../../widgets/cockpit_widgets.dart';
 import 'cues_panel.dart';
 import 'library_panel.dart';
+import 'music_panel.dart';
 import 'points_panel.dart';
 import 'detect_panel.dart';
 import 'live_panels.dart';
@@ -33,6 +34,7 @@ Widget _panelBody(String id) => switch (id) {
       'queue' => const SchedulePanel(),
       'cues' => const CuesPanel(),
       'points' => const PointsPanel(),
+      'music' => const MusicPanel(),
       _ => const SizedBox.shrink(),
     };
 

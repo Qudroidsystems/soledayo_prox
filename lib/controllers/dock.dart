@@ -114,6 +114,7 @@ class DockController extends GetxController {
     DockPanelInfo('queue', 'Queue', Icons.queue_music_rounded, description: 'The service order and setlists'),
     DockPanelInfo('cues', 'Cues', Icons.bolt_rounded, description: 'One-click cues that do several things at once'),
     DockPanelInfo('points', 'Sermon points', Icons.format_list_numbered_rounded, description: 'Points heard in the sermon, ready to show'),
+    DockPanelInfo('music', 'Walk-in music', Icons.library_music_outlined, description: 'Music before and after the service, with fades'),
   ];
 
   static DockPanelInfo info(String id) => panels.firstWhere((p) => p.id == id, orElse: () => DockPanelInfo(id, id, Icons.crop_square));
@@ -226,6 +227,14 @@ class DockController extends GetxController {
       _box.write('dock_cues_v1', true);
       if (!isShown('cues')) {
         _place('cues');
+        root.value = _tidy(root.value);
+      }
+    }
+    // Once: the Walk-in music panel joins the cues as a tab.
+    if (_box.read<bool>('dock_music_v1') != true) {
+      _box.write('dock_music_v1', true);
+      if (!isShown('music')) {
+        _place('music');
         root.value = _tidy(root.value);
       }
     }

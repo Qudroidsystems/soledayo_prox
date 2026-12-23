@@ -67,7 +67,7 @@ class CaptionsDialog extends StatelessWidget {
             Row(children: [
               Expanded(
                 child: listening
-                    ? Annunciator('Listening · ${l.engine.value == 'deepgram' ? 'Deepgram' : 'this computer'}', color: k.green)
+                    ? Annunciator('Listening · ${switch (l.engine.value) { 'deepgram' => 'Deepgram', 'whisper' => 'Whisper', _ => 'this computer' }}', color: k.green)
                     : CButton('Start listening', icon: CupertinoIcons.mic_fill, color: color, filled: true, height: 38, onPressed: l.start),
               ),
               const SizedBox(width: 8),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -5,6 +7,8 @@ import 'package:get/get.dart';
 import '../../core/cockpit.dart';
 import '../../services/ai_assist.dart';
 import '../../services/collab_sync.dart';
+import '../../services/session_guard.dart';
+import '../../services/timed_cues.dart';
 import '../../widgets/cockpit_widgets.dart';
 import '../../widgets/glass.dart';
 
@@ -21,7 +25,19 @@ class AiCards extends StatelessWidget {
       final p = a.pending.value;
       final s = a.songAsk.value;
       final lost = CollabSync.to.mainLost.value;
+      final last = SessionGuard.to.offer.value;
+      final soon = TimedCues.to.soon.value;
       return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 260),
+          transitionBuilder: _slideIn,
+          child: soon == null ? const SizedBox.shrink(key: ValueKey('nosoon')) : _TimedCard(key: ValueKey('timed${soon.id}'), t: soon),
+        ),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 260),
+          transitionBuilder: _slideIn,
+          child: last == null ? const SizedBox.shrink(key: ValueKey('nolast')) : _RecoveryCard(key: ObjectKey(last), last: last),
+        ),
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 260),
           transitionBuilder: _slideIn,
@@ -190,6 +206,97 @@ class _SongCard extends StatelessWidget {
               if (c != null) a.loadSong(c);
             }),
           ),
+        ]),
+      ]),
+    );
+  }
+}
+
+/// After a power cut or crash: "SoleXpro stopped at 10:32 during “Amazing Grace”, slide 3" — put it back?
+class _RecoveryCard extends StatelessWidget {
+  const _RecoveryCard({super.key, required this.last});
+
+  final LastSession last;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final g = SessionGuard.to;
+    final t = last.at;
+    final when = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    final screens = last.outputs.length;
+    return _Shell(
+      color: k.amber,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          Icon(CupertinoIcons.bolt_horizontal_circle, size: 18, color: k.amber),
+          const SizedBox(width: 8),
+          Expanded(child: Text('SoleXpro stopped unexpectedly at $when', style: TextStyle(color: k.text, fontWeight: FontWeight.w700, fontSize: 13))),
+        ]),
+        const SizedBox(height: 6),
+        Text(
+          [
+            if (last.hadLive) 'Live: ${last.what}.',
+            if (screens > 0) '$screens output window${screens == 1 ? '' : 's'} open.',
+            if (last.countdown['set'] == true) 'A countdown was running.',
+          ].join(' '),
+          style: TextStyle(color: k.muted, fontSize: 12),
+        ),
+        const SizedBox(height: 10),
+        Obx(() => Row(children: [
+              Expanded(
+                child: CButton(g.resuming.value ? 'Putting it back…' : 'Go back to where I was',
+                    icon: CupertinoIcons.arrow_counterclockwise, color: k.amber, filled: true, height: 32, onPressed: g.resuming.value ? null : g.resume),
+              ),
+              const SizedBox(width: 8),
+              CButton('Start fresh', height: 32, color: k.muted, onPressed: g.resuming.value ? null : g.dismiss),
+            ])),
+      ]),
+    );
+  }
+}
+
+/// A minute before a timed cue: "10:00 · Welcome in 42 s" with Skip and Run now.
+class _TimedCard extends StatefulWidget {
+  const _TimedCard({super.key, required this.t});
+
+  final TimedCue t;
+
+  @override
+  State<_TimedCard> createState() => _TimedCardState();
+}
+
+class _TimedCardState extends State<_TimedCard> {
+  late final Timer _tick = Timer.periodic(const Duration(milliseconds: 500), (_) => setState(() {}));
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final tc = TimedCues.to;
+    final at = tc.soonAt.value;
+    final left = at == null ? 0 : at.difference(DateTime.now()).inSeconds.clamp(0, 99);
+    return _Shell(
+      color: const Color(0xFFE0A100),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          const Icon(CupertinoIcons.clock_fill, size: 16, color: Color(0xFFE0A100)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text('${widget.t.time} · ${tc.cueOf(widget.t)?.name ?? 'Cue'}', style: TextStyle(color: k.text, fontWeight: FontWeight.w700, fontSize: 13)),
+          ),
+          Text(left <= 0 ? 'now' : 'in $left s', style: TextStyle(color: k.muted, fontSize: 12, fontFeatures: const [FontFeature.tabularFigures()])),
+        ]),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(child: CButton('Skip this time', height: 30, color: k.muted, onPressed: () => tc.skip(widget.t))),
+          const SizedBox(width: 8),
+          Expanded(child: CButton('Run now', height: 30, color: const Color(0xFFE0A100), filled: true, onPressed: () => tc.runNow(widget.t))),
         ]),
       ]),
     );

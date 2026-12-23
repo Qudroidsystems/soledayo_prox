@@ -8,6 +8,7 @@ import 'package:get/get.dart';
 import '../../controllers/dock.dart';
 import '../../controllers/presenter.dart';
 import '../../core/cockpit.dart';
+import '../../core/os_open.dart';
 import '../../data/models.dart';
 import '../../services/sermon_points.dart';
 import '../../services/output_service.dart';
@@ -17,6 +18,7 @@ import '../../services/verse_listener.dart';
 import '../../widgets/cockpit_widgets.dart';
 import '../../widgets/screen_message.dart';
 import 'live_panels.dart';
+import 'quote_cards_dialog.dart';
 
 /// Small studio buttons used in the new panels: an icon and a short label, quiet until hovered.
 class StudioChip extends StatelessWidget {
@@ -95,6 +97,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
         PopupMenuItem(value: 'live', child: Text('Show as a quote, live')),
         PopupMenuItem(value: 'show', child: Text('Show as a quote in the slides')),
         PopupMenuItem(value: 'point', child: Text('Add to the sermon points')),
+        PopupMenuItem(value: 'card', child: Text('Make a quote card…')),
         PopupMenuItem(value: 'copy', child: Text('Copy')),
       ],
     );
@@ -106,6 +109,8 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
       case 'point':
         SermonPoints.to.add(text);
         DockController.to.reveal('points');
+      case 'card':
+        if (mounted) QuoteCardsDialog.open(context, text: text);
       case 'copy':
         Clipboard.setData(ClipboardData(text: text));
     }
@@ -134,7 +139,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
         mime: kind == 'pdf' ? 'application/pdf' : 'text/plain',
       );
       if (path == null) return;
-      if (Platform.isMacOS) await Process.run('open', ['-R', path]);
+      await OsOpen.revealFile(path);
       p.say('Transcript saved: $path');
     } catch (e) {
       p.say('Could not save the transcript: $e');
@@ -207,8 +212,8 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
             ),
             const SizedBox(width: 8),
             Tooltip(
-              message: l.engine.value == 'deepgram' ? 'Deepgram (cloud) · change in Settings' : 'This computer · change in Settings',
-              child: CTag(l.engine.value == 'deepgram' ? 'DG' : 'LOCAL', color: k.muted, outline: true),
+              message: switch (l.engine.value) { 'deepgram' => 'Deepgram (cloud) · change in Settings', 'whisper' => 'Whisper (offline) · change in Settings', _ => 'This computer · change in Settings' },
+              child: CTag(switch (l.engine.value) { 'deepgram' => 'DG', 'whisper' => 'WHISPER', _ => 'LOCAL' }, color: k.muted, outline: true),
             ),
             const SizedBox(width: 6),
             _Meter(level: on ? l.level.value : 0),

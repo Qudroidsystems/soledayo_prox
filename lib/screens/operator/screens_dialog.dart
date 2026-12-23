@@ -11,6 +11,7 @@ import '../../widgets/cockpit_widgets.dart';
 import '../../widgets/screen_props_layer.dart';
 import '../../widgets/slide_view.dart';
 import 'feature_kit.dart';
+import 'projector_fit_dialog.dart';
 
 /// Tools › Screens & overlays: the logo in the corner, the social line, the timer while words show,
 /// and test patterns for lining up the projectors and TVs. The preview shows the main screen as it is now.
@@ -201,6 +202,19 @@ class _ScreensDialogState extends State<ScreensDialog> {
               s.timerWithWords.value = v;
               s.changed();
             }),
+            head('Projector fit'),
+            Row(children: [
+              Expanded(
+                child: Text('Corner pin for a projector that is off to one side, soft edges where two projectors overlap, and flip for rear or ceiling projectors.',
+                    style: TextStyle(color: k.muted, fontSize: 12)),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton.icon(
+                onPressed: () => ProjectorFitDialog.open(context),
+                icon: const Icon(Icons.crop_free_rounded, size: 18),
+                label: const Text('Projector fit…'),
+              ),
+            ]),
             head('Test pattern'),
             Text('To line up projectors and TVs before the service. It goes off by itself when SoleXpro restarts.',
                 style: TextStyle(color: k.muted, fontSize: 12)),

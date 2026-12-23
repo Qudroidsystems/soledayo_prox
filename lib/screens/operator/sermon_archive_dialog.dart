@@ -249,7 +249,7 @@ class _SermonArchiveDialogState extends State<SermonArchiveDialog> {
           const Icon(CupertinoIcons.video_camera_solid, color: ChurchColors.sermons, size: 18),
           const SizedBox(width: 8),
           Expanded(child: Text(s.recording.split(Platform.pathSeparator).last, style: TextStyle(color: k.text))),
-          CButton('Show in Finder', icon: CupertinoIcons.folder, height: 34, onPressed: () => _reveal(s.recording)),
+          CButton(Platform.isWindows ? 'Show in File Explorer' : 'Show in Finder', icon: CupertinoIcons.folder, height: 34, onPressed: () => _reveal(s.recording)),
         ]),
       ChurchHead('Transcript', trailing: edit
           ? TextButton.icon(

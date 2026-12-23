@@ -103,6 +103,11 @@ textarea{min-height:42vh;line-height:1.5;resize:vertical}
 .btn{flex:1;min-width:110px;border:0;border-radius:12px;height:44px;font-weight:700;color:#fff;background:linear-gradient(90deg,var(--brand2),var(--brand))}
 .btn.alt{background:linear-gradient(90deg,var(--accent2),var(--accent))}
 .empty{text-align:center;color:var(--muted);padding:40px 10px}
+input{width:100%;background:var(--panel);color:var(--text);border:1px solid var(--edge);border-radius:12px;padding:10px;font:inherit;margin-top:8px}
+.seg{display:flex;gap:6px}.seg button{flex:1;border:1px solid var(--edge);background:transparent;color:var(--text);border-radius:10px;height:38px;font-weight:700}.seg button.on{background:var(--brand);color:#fff;border-color:var(--brand)}.seg button[hidden]{display:none}
+.opt{display:block;width:100%;text-align:left;border:1px solid var(--edge);background:transparent;color:var(--text);border-radius:12px;padding:12px;margin-top:8px;font:inherit;font-weight:600;position:relative;overflow:hidden}
+.opt .fill{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--brand2),var(--brand));opacity:.28;transition:width .5s}
+.opt span{position:relative}.opt .pc{float:right;color:var(--muted)}.opt.mine{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand) inset}
 #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;background:#111;color:#fff;padding:10px 16px;border-radius:99px;font-size:14px;transition:all .3s}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 </style></head><body>
@@ -111,10 +116,10 @@ textarea{min-height:42vh;line-height:1.5;resize:vertical}
     <button class="tbtn" id="smaller">A−</button><button class="tbtn" id="bigger">A+</button><button class="tbtn" id="theme">◐</button>
     <span class="st" id="status">…</span></div>
   <div id="svc">Service</div>
-  <nav><button data-t="now" class="on">Now</button><button data-t="bible">Scriptures</button><button data-t="sermon">Sermon</button><button data-t="notes">Notes</button></nav>
+  <nav><button data-t="now" class="on">Now</button><button data-t="bible">Scriptures</button><button data-t="sermon">Sermon</button><button data-t="notes">Notes</button><button data-t="ask" id="askTab" hidden>Ask</button></nav>
 </header>
 <main>
-  <section id="t-now"><div class="card" id="nowCard"><span class="tag" id="nowTag">Waiting</span><button class="save" id="saveNow" hidden>☆ Save</button>
+  <section id="t-now"><div id="pollBox"></div><div class="card" id="nowCard"><span class="tag" id="nowTag">Waiting</span><button class="save" id="saveNow" hidden>☆ Save</button>
     <div class="now" id="nowText">When the service starts, the verse or song on the screen shows here.</div></div>
     <div class="muted" id="nextLine"></div></section>
   <section id="t-bible" hidden><div id="bibleList"></div></section>
@@ -122,6 +127,12 @@ textarea{min-height:42vh;line-height:1.5;resize:vertical}
     <div class="card"><div class="row"><span class="muted" style="flex:1"><span class="live-dot"></span>Live captions of the sermon</span></div>
       <select id="lang" style="margin-top:10px"><option value="">As spoken</option></select></div>
     <div id="caps"></div></section>
+  <section id="t-ask" hidden>
+    <div class="card"><div class="seg" id="askKinds"><button data-k="question" class="on" id="kQ">Question</button><button data-k="prayer" id="kP">Prayer request</button></div>
+      <div class="muted" id="askHint" style="margin:10px 0 8px"></div>
+      <textarea id="askText" style="min-height:22vh" maxlength="500" placeholder="Type here…"></textarea>
+      <input id="askName" maxlength="40" placeholder="Your name (optional)">
+      <div class="btns"><button class="btn" id="askSend">Send</button></div></div></section>
   <section id="t-notes" hidden>
     <div class="card"><div class="muted" style="margin-bottom:8px">Your notes stay on this phone.</div>
       <textarea id="notes" placeholder="Type your sermon notes here…"></textarea>
@@ -143,7 +154,7 @@ if (store.get('light', false)) document.body.classList.add('light');
 function toast(t) { const e = \$('toast'); e.textContent = t; e.className = 'on'; clearTimeout(e._t); e._t = setTimeout(() => e.className = '', 1800); }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
-  ['now', 'bible', 'sermon', 'notes'].forEach(t => \$('t-' + t).hidden = t !== b.dataset.t);
+  ['now', 'bible', 'sermon', 'notes', 'ask'].forEach(t => \$('t-' + t).hidden = t !== b.dataset.t);
   if (b.dataset.t === 'bible') loadBible();
 });
 // ---- notes and saved verses ----
@@ -191,6 +202,55 @@ function draw(s) {
   \$('nextLine').textContent = l.nextText ? 'Next: ' + l.nextText.split('\\n')[0] : '';
   if (s.follow && s.follow.scriptures !== bibleCount && !\$('t-bible').hidden) loadBible();
   if (s.cap) onCap(s.cap);
+  drawAudience(s.audience || {});
+}
+// ---- questions, prayer requests and polls ----
+let voter = store.get('voter', ''); if (!voter) { voter = Math.random().toString(36).slice(2) + Date.now().toString(36); store.set('voter', voter); }
+let askKind = 'question', audience = {};
+function drawAudience(a) {
+  audience = a;
+  const open = !!(a.questions || a.prayer);
+  \$('askTab').hidden = !open;
+  if (!open && !\$('t-ask').hidden) document.querySelector('nav button[data-t="now"]').click();
+  \$('kQ').hidden = !a.questions; \$('kP').hidden = !a.prayer;
+  if (askKind === 'question' && !a.questions && a.prayer) setKind('prayer');
+  if (askKind === 'prayer' && !a.prayer && a.questions) setKind('question');
+  \$('kQ').textContent = a.prompt && a.prompt !== 'Ask a question' ? a.prompt : 'Question';
+  drawPoll(a.poll);
+}
+function setKind(k) {
+  askKind = k;
+  \$('kQ').classList.toggle('on', k === 'question'); \$('kP').classList.toggle('on', k === 'prayer');
+  \$('askHint').textContent = k === 'prayer' ? 'Your prayer request goes to the prayer team only. It is never shown on the screens.' : 'The media team reads every question first.';
+}
+setKind('question');
+\$('kQ').onclick = () => setKind('question'); \$('kP').onclick = () => setKind('prayer');
+\$('askName').value = store.get('name', '');
+\$('askSend').onclick = () => {
+  const text = \$('askText').value.trim(); if (text.length < 2) { toast('Write something first'); return; }
+  store.set('name', \$('askName').value.trim());
+  \$('askSend').disabled = true;
+  fetch('/api/follow/note', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({kind: askKind, text, name: \$('askName').value.trim()})})
+    .then(r => r.json()).then(d => { if (d.ok) { \$('askText').value = ''; toast(askKind === 'prayer' ? 'Sent to the prayer team' : 'Question sent. Thank you!'); } else toast(d.error || 'Not sent'); })
+    .catch(() => toast('Not sent: check the Wi-Fi')).finally(() => \$('askSend').disabled = false);
+};
+function drawPoll(p) {
+  const box = \$('pollBox');
+  if (!p) { box.innerHTML = ''; return; }
+  const mine = store.get('vote_' + p.id, -1);
+  const showCounts = mine >= 0 || !p.open;
+  const total = p.total || 0;
+  box.innerHTML = '<div class="card"><span class="tag song">' + (p.open ? 'Live poll' : 'Poll closed') + '</span><div style="font-weight:700;font-size:1.15em;margin-top:10px">' + esc(p.q) + '</div>' +
+    p.options.map((o, i) => { const c = (p.counts || [])[i] || 0, pc = total ? Math.round(c * 100 / total) : 0;
+      return '<button class="opt' + (i === mine ? ' mine' : '') + '" data-i="' + i + '"' + (p.open ? '' : ' disabled') + '>' + (showCounts ? '<div class="fill" style="width:' + pc + '%"></div>' : '') +
+        '<span>' + esc(o) + '</span>' + (showCounts ? '<span class="pc">' + pc + '%</span>' : '') + '</button>'; }).join('') +
+    '<div class="muted" style="margin-top:8px">' + (showCounts ? total + ' vote' + (total === 1 ? '' : 's') : 'Tap your answer') + (p.open && mine >= 0 ? ' · tap another to change' : '') + '</div></div>';
+  box.querySelectorAll('.opt').forEach(b => b.onclick = () => {
+    const i = +b.dataset.i;
+    fetch('/api/follow/vote', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({poll: p.id, option: i, voter})})
+      .then(r => r.json()).then(d => { if (d.ok) { store.set('vote_' + p.id, i); drawPoll(Object.assign({}, p, {counts: d.counts, total: d.total})); } else toast(d.error || 'Not counted'); })
+      .catch(() => toast('Not counted: check the Wi-Fi'));
+  });
 }
 // ---- sermon captions ----
 const caps = new Map();
@@ -262,7 +322,7 @@ main{flex:1;display:grid;grid-template-columns:2fr 1fr;gap:1.6vw;padding:1vh 2vw
 <div class="top">
   <div class="title" id="title">Waiting for the operator…</div>
   <span class="pill key" id="key" hidden></span><span class="pill bpm" id="bpm" hidden></span>
-  <div class="bar"><button id="down">♭</button><button id="up">♯</button><button id="capo">Capo 0</button><button id="words">Chords</button><button id="smaller">A−</button><button id="bigger">A+</button></div>
+  <div class="bar"><button id="down">♭</button><button id="up">♯</button><button id="capo">Capo 0</button><button id="words">Chords</button><button id="nns" title="Nashville numbers">1·4·5</button><button id="charts" title="The whole service's chords, to print">Charts</button><button id="smaller">A−</button><button id="bigger">A+</button></div>
   <span class="clock" id="clock"></span><span id="status">…</span>
 </div>
 <div class="msg" id="msg" hidden></div>
@@ -273,7 +333,17 @@ main{flex:1;display:grid;grid-template-columns:2fr 1fr;gap:1.6vw;padding:1vh 2vw
 $connectJs
 const \$ = (id) => document.getElementById(id);
 const store = { get: (k, d) => { try { const v = localStorage.getItem('band_' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem('band_' + k, JSON.stringify(v)); } catch (e) {} } };
-let shift = store.get('shift', 0), capo = store.get('capo', 0), chords = store.get('chords', true), fs = store.get('fs', 1);
+let shift = store.get('shift', 0), capo = store.get('capo', 0), chords = store.get('chords', true), fs = store.get('fs', 1), nns = store.get('nns', false);
+// Today's key, set by the operator for everyone: the song's chords move by svc, and nkey is today's key.
+let svc = 0, nkey = '';
+const DEG = ['1','b2','2','b3','3','4','#4','5','b6','6','b7','7'];
+function nn(ch, key) {
+  const km = /^([A-G](?:#|b)?)(m)?/.exec(key || ''); if (!km || IDX[km[1]] === undefined) return ch;
+  const root = km[2] ? (IDX[km[1]] + 3) % 12 : IDX[km[1]];
+  const num = (n) => IDX[n] === undefined ? n : DEG[((IDX[n] - root) % 12 + 12) % 12];
+  const m = /^([A-G](?:#|b)?)(.*?)(?:\\/([A-G](?:#|b)?))?\$/.exec(ch); if (!m) return ch;
+  return num(m[1]) + m[2] + (m[3] ? '/' + num(m[3]) : '');
+}
 const SH = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'], FL = ['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
 const IDX = {C:0,'B#':0,'C#':1,Db:1,D:2,'D#':3,Eb:3,E:4,Fb:4,F:5,'E#':5,'F#':6,Gb:6,G:7,'G#':8,Ab:8,A:9,'A#':10,Bb:10,B:11,Cb:11};
 function tr(ch, by) { if (!by) return ch;
@@ -282,18 +352,20 @@ function render(line) {
   const parts = []; const re = /\\[([^\\]]*)\\]/g; let last = 0, chord = '', m;
   while ((m = re.exec(line))) { if (m.index > last || chord) parts.push([chord, line.slice(last, m.index)]); chord = m[1]; last = re.lastIndex; }
   parts.push([chord, line.slice(last)]);
-  const by = shift - capo;
-  return '<div class="line">' + parts.filter(p => p[0] || p[1]).map(p => '<span class="seg"><b>' + esc(tr(p[0], by)) + '</b><span>' + esc(p[1] || (p[0] ? ' ' : '')) + '</span></span>').join('') + '</div>';
+  const by = svc + shift - capo;
+  const show = (c) => nns ? nn(tr(c, svc), nkey) : tr(c, by);
+  return '<div class="line">' + parts.filter(p => p[0] || p[1]).map(p => '<span class="seg"><b>' + esc(show(p[0])) + '</b><span>' + esc(p[1] || (p[0] ? ' ' : '')) + '</span></span>').join('') + '</div>';
 }
 function controls() {
   \$('capo').textContent = 'Capo ' + capo; \$('words').textContent = chords ? 'Chords' : 'Words only'; \$('words').className = chords ? 'on' : '';
   document.body.classList.toggle('nochords', !chords); document.body.style.setProperty('--fs', fs);
-  \$('down').className = shift < 0 ? 'on' : ''; \$('up').className = shift > 0 ? 'on' : '';
-  store.set('shift', shift); store.set('capo', capo); store.set('chords', chords); store.set('fs', fs);
+  \$('down').className = shift < 0 ? 'on' : ''; \$('up').className = shift > 0 ? 'on' : ''; \$('nns').className = nns ? 'on' : '';
+  store.set('shift', shift); store.set('capo', capo); store.set('chords', chords); store.set('fs', fs); store.set('nns', nns);
   if (last) draw(last);
 }
 \$('down').onclick = () => { shift--; controls(); }; \$('up').onclick = () => { shift++; controls(); };
-\$('capo').onclick = () => { capo = (capo + 1) % 8; controls(); }; \$('words').onclick = () => { chords = !chords; controls(); };
+\$('capo').onclick = () => { capo = (capo + 1) % 8; controls(); };
+\$('nns').onclick = () => { nns = !nns; controls(); }; \$('charts').onclick = () => window.open('/band/charts' + location.search, '_blank'); \$('words').onclick = () => { chords = !chords; controls(); };
 \$('bigger').onclick = () => { fs = Math.min(1.8, fs + 0.1); controls(); }; \$('smaller').onclick = () => { fs = Math.max(0.6, fs - 0.1); controls(); };
 setInterval(() => { const d = new Date(); \$('clock').textContent = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }, 1000);
 let last = null, lastNow = '';
@@ -302,8 +374,10 @@ function draw(s) {
   const b = s.band || {}, l = s.live || {};
   const song = b.song;
   \$('title').textContent = (song ? song.title : b.title) || 'Waiting for the operator…';
-  const key = song && song.key ? tr(song.key, shift) : '';
-  \$('key').hidden = !key; \$('key').textContent = 'Key ' + key + (capo ? ' · play ' + tr(song.key, shift - capo) : '');
+  svc = song && song.shift ? song.shift : 0;
+  nkey = song ? (song.today || song.key || '') : '';
+  const key = nkey ? tr(nkey, shift) : '';
+  \$('key').hidden = !key; \$('key').textContent = 'Key ' + key + (capo ? ' · play ' + tr(nkey, shift - capo) : '');
   \$('bpm').hidden = !(song && song.bpm); \$('bpm').textContent = song && song.bpm ? song.bpm + ' bpm' : '';
   // Road map: the parts in order, this one lit.
   const seen = []; let cur = -1;

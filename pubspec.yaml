@@ -39,11 +39,15 @@ dependencies:
   image: 4.5.4
   speech_to_text: ^7.4.0
   camera_macos: ^0.1.1 # live cameras and capture cards (LED camera zones, camera backgrounds)
+  camera_windows: ^0.2.6 # the same on Windows
+  camera_platform_interface: ^2.6.0
   record: ^6.2.1
   pdf: ^3.11.0
   desktop_drop: ^0.8.4
   flutter_tts: ^4.2.5
   qr: ^3.0.3
+  webview_flutter: ^4.9.0 # web pages on the screens (Mac: Safari's engine)
+  webview_windows: ^0.4.0 # web pages on the screens (Windows: Edge WebView2)
 
 dev_dependencies:
   flutter_test:

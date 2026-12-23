@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'widgets/word_study.dart';
-import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -28,6 +27,13 @@ import 'services/ai_assist.dart';
 import 'services/collab_sync.dart';
 import 'services/cue_macros.dart';
 import 'services/output_history.dart';
+import 'services/osc_control.dart';
+import 'services/screen_geometry.dart';
+import 'services/audience.dart';
+import 'services/session_guard.dart';
+import 'services/timed_cues.dart';
+import 'services/walk_in_music.dart';
+import 'services/whisper_transcriber.dart';
 import 'services/screen_props.dart';
 import 'services/sermon_points.dart';
 import 'services/slide_deck.dart';
@@ -178,10 +184,12 @@ Future<void> main(List<String> args) async {
     SongReports.to.watch(); // CCLI song usage
     SermonSummary.to.watch(); // after-service summary
     HardwareControl.to.watch(); // clickers, Stream Deck, MIDI pads
+    OscControl.to.watch(); // lighting and sound desks over OSC
     CueMacros.to.load(); // one-click cues (Cues panel, keys, Stream Deck)
     OutputHistory.to.watch(); // undo / redo / panic for the screens
     SlideAutoAdvance.to.watch(); // designed slides that move on by themselves
     ScreenProps.to.watch(); // logo in the corner, social line, test patterns
+    ScreenGeometry.to.watch(); // projector fit: corner pin, soft edges, flip
     SermonPoints.to.watch(); // the sermon's points, suggested live
     CollabSync.to.watch(); // several laptops: shared schedule, who previews what, cues and decks on the main laptop
     BandView.to.watch(); // musicians' view at /band
@@ -196,9 +204,15 @@ Future<void> main(List<String> args) async {
     await Get.putAsync(() => PresenterCloud().start(), permanent: true);
     final saveOnQuit = OutputService.to.beforeQuit;
     OutputService.to.beforeQuit = () {
+      SessionGuard.to.closedCleanly(); // a proper quit: nothing to offer back next time
       saveOnQuit?.call();
       unawaited(PresenterCloud.to.leave());
+      unawaited(WhisperEngine.shutdown());
     };
+    SessionGuard.to.watch(); // power-cut recovery: offers to put the screens back after an unexpected stop
+    WalkInMusic.to.watch(); // walk-in music with fades
+    TimedCues.to.watch(); // cues that run by themselves at a time of day
+    Audience.to.watch(); // questions, prayer requests and polls from phones
     final presenter = Presenter.to;
     connect.onNotice = (text, urgent) => presenter.say(urgent ? 'URGENT · $text' : text);
     void shareSongs() => connect.shareSongs([
@@ -211,6 +225,7 @@ Future<void> main(List<String> args) async {
     ever(presenter.version, (_) {
       if (presenter.joinedToMain) return; // the main laptop shares what is live
       if (Rooms.to.following.value) return; // a branch following the main campus does not send it back
+      if (presenter.rehearsal.value) return; // a rehearsal stays on this laptop
       final l = presenter.liveState;
       connect.sendLive(
         text: WordStudy.plain(l.text), // phones get the word study as plain text

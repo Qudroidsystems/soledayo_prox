@@ -188,6 +188,7 @@ class _OperatorScreenState extends State<OperatorScreen> {
             padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const _TopBar(),
+              const _RehearsalBanner(),
               const SizedBox(height: 8),
               const Expanded(child: DockArea()),
               const SizedBox(height: 4),
@@ -236,6 +237,34 @@ class _TopBar extends StatelessWidget {
         const Wordmark(size: 14),
         const SizedBox(width: 18),
         const DocksMenu(),
+        // While the layout is locked, panels cannot be dragged or resized: say so, with one-click unlock.
+        Obx(() {
+          final d = DockController.to;
+          if (!d.locked.value) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(left: 6),
+            child: Tooltip(
+              message: 'The layout is locked: panels cannot be dragged or resized. Click to unlock.',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(7),
+                onTap: d.toggleLock,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: k.amber.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(7),
+                    border: Border.all(color: k.amber.withValues(alpha: 0.6)),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.lock_outline_rounded, size: 14, color: k.amber),
+                    const SizedBox(width: 4),
+                    Text('Layout locked', style: TextStyle(color: k.text, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                  ]),
+                ),
+              ),
+            ),
+          );
+        }),
         const SizedBox(width: 8),
         const _SearchPill(),
         const SizedBox(width: 14),
@@ -253,8 +282,12 @@ class _TopBar extends StatelessWidget {
           p.version.value;
           final onAir = out.channel(OutputKind.main).status.value == OutputStatus.running && !p.black.value;
           return Row(mainAxisSize: MainAxisSize.min, children: [
-            _LiveBadge(onAir: onAir),
+            _LiveBadge(onAir: onAir && !p.rehearsal.value),
             const SizedBox(width: 6),
+            _WordToggle('REHEARSE',
+                on: p.rehearsal.value,
+                tooltip: 'Rehearsal: the congregation’s screens hold what they show now; the stage display and band view follow you',
+                onTap: () => p.rehearsal.value ? _RehearsalBanner.leave(context) : p.startRehearsal()),
             _WordToggle('LOGO', on: p.logo.value, tooltip: 'Show the church logo (L)', onTap: p.toggleLogo),
             _WordToggle('BLACK', on: p.black.value, tooltip: 'Blank the screen (B)', onTap: p.toggleBlack),
             _WordToggle('PANIC', on: false, tooltip: 'Everything off to the logo (Shift+Esc). Undo brings it back.', onTap: OutputHistory.to.panic),
@@ -951,7 +984,7 @@ class _RecordButton extends StatelessWidget {
           color: k.red,
           filled: on,
           height: 36,
-          tooltip: r.error.value.isNotEmpty ? r.error.value : (on ? 'Stop recording' : 'Record the live output to Movies › SoleXpro'),
+          tooltip: r.error.value.isNotEmpty ? r.error.value : (on ? 'Stop recording' : 'Record the live output to ${Platform.isWindows ? 'Videos' : 'Movies'} › SoleXpro'),
           onPressed: r.toggle,
         ),
         PopupMenuButton<String>(
@@ -1046,5 +1079,69 @@ class _UndoButton extends StatelessWidget {
         ),
       );
     });
+  }
+}
+
+/// Across the console while rehearsing: the congregation's screens are held.
+class _RehearsalBanner extends StatelessWidget {
+  const _RehearsalBanner();
+
+  /// Leaving rehearsal: show what is live now, or only the background.
+  static Future<void> leave(BuildContext context) async {
+    final k = Cockpit.of(context);
+    final p = Presenter.to;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        backgroundColor: k.panel,
+        title: Text('Leave rehearsal?', style: TextStyle(color: k.text)),
+        content: SizedBox(
+          width: 420,
+          child: Text(
+            'The congregation’s screens will follow the console again. '
+            'What is live now is “${p.liveItem.value?.title ?? 'nothing'}”.',
+            style: TextStyle(color: k.muted),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Keep rehearsing')),
+          TextButton(onPressed: () => Navigator.pop(d, 'clear'), child: const Text('Leave, words cleared')),
+          FilledButton(onPressed: () => Navigator.pop(d, 'show'), child: const Text('Leave and show it')),
+        ],
+      ),
+    );
+    if (choice == null) return;
+    p.endRehearsal(clearWords: choice == 'clear');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = Cockpit.of(context);
+    final p = Presenter.to;
+    return Obx(() => AnimatedSize(
+          duration: const Duration(milliseconds: 240),
+          child: !p.rehearsal.value
+              ? const SizedBox(width: double.infinity)
+              : Container(
+                  margin: const EdgeInsets.only(top: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: k.amber.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: k.amber.withValues(alpha: 0.7)),
+                  ),
+                  child: Row(children: [
+                    Icon(CupertinoIcons.pause_circle_fill, size: 16, color: k.amber),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'REHEARSAL · the congregation’s screens, rooms, livestream and phones are held. The stage display, band view and remotes follow you.',
+                        style: TextStyle(color: k.text, fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    CButton('Leave rehearsal', height: 26, color: k.amber, onPressed: () => leave(context)),
+                  ]),
+                ),
+        ));
   }
 }

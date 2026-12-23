@@ -7,11 +7,13 @@ import 'package:get_storage/get_storage.dart';
 import '../controllers/dock.dart';
 import '../controllers/presenter.dart';
 import 'hardware_control.dart';
+import 'osc_control.dart';
+import 'walk_in_music.dart';
 import 'operator_link.dart';
 import 'output_history.dart';
 
 /// What a step needs to know besides its kind.
-enum CueField { none, text, nameTitle, countdown, seconds, item, media, panel, workspace, action }
+enum CueField { none, text, nameTitle, countdown, seconds, item, media, panel, workspace, action, osc }
 
 /// One kind of step a cue can take.
 class CueStepKind {
@@ -51,6 +53,7 @@ class CueStep {
       CueField.panel => DockController.info(a('id')).title,
       CueField.workspace => a('name'),
       CueField.action => HardwareControl.action(a('id'))?.label ?? a('id'),
+      CueField.osc => [a('addr'), a('args'), if (a('host').isNotEmpty) '→ ${a('host')}:${a('port')}'].where((x) => x.isNotEmpty).join(' '),
       _ => '',
     };
     return extra.isEmpty ? name : '$name: $extra';
@@ -132,6 +135,9 @@ class CueMacros extends GetxService {
     CueStepKind('panel', 'Bring a panel to the front', Icons.view_quilt_outlined, 'Console', field: CueField.panel),
     CueStepKind('workspace', 'Switch workspace', Icons.dashboard_customize_outlined, 'Console', field: CueField.workspace),
     CueStepKind('action', 'Controller action', Icons.gamepad_outlined, 'Console', field: CueField.action),
+    CueStepKind('osc', 'Send OSC (lights, sound)', Icons.settings_input_antenna_rounded, 'Console', field: CueField.osc),
+    CueStepKind('music.play', 'Play walk-in music', Icons.music_note_rounded, 'Music'),
+    CueStepKind('music.fade', 'Fade out the music', Icons.music_off_rounded, 'Music'),
     CueStepKind('wait', 'Wait', Icons.hourglass_bottom_rounded, 'Timing', field: CueField.seconds),
   ];
 
@@ -340,6 +346,16 @@ class CueMacros extends GetxService {
       case 'action':
         final id = text('id');
         if (id.isNotEmpty && !id.startsWith('cue:')) HardwareControl.to.run(id, by: 'Cue');
+      case 'music.play':
+        WalkInMusic.to.play();
+      case 'music.fade':
+        WalkInMusic.to.fadeOut(reason: 'a cue');
+      case 'osc':
+        // To the address in the step, or the OSC feedback address (Tools › Controllers › OSC).
+        final o = OscControl.to;
+        final host = text('host').isEmpty ? o.feedbackHost.value : text('host');
+        final port = int.tryParse(text('port')) ?? o.feedbackPort.value;
+        if (text('addr').isNotEmpty) o.send(host, port, text('addr'), OscControl.parseArgs(text('args')));
     }
   }
 }

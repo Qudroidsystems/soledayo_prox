@@ -2,10 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:camera_macos/camera_macos.dart';
+import 'package:camera_platform_interface/camera_platform_interface.dart' as cam;
 import 'package:flutter/material.dart';
 import '../services/crash_log.dart';
 
-/// A camera or capture card the Mac sees (FaceTime camera, USB camera, Blackmagic / Elgato capture).
+/// A camera or capture card the computer sees (FaceTime / USB camera, Blackmagic / Elgato capture).
 class CameraSource {
   const CameraSource(this.id, this.name);
 
@@ -13,14 +14,20 @@ class CameraSource {
   final String name;
 }
 
-/// Live cameras for this window. macOS gives each window one camera session, so every camera zone
-/// and camera background in a window shares it: asking for a different camera switches them all.
+/// Live cameras for this window: camera_macos on a Mac, camera_windows (Media Foundation) on Windows.
+/// Each window has one camera session, so every camera zone and camera background in a window shares
+/// it: asking for a different camera switches them all.
 class CameraHub extends ChangeNotifier {
   CameraHub._();
 
   static final CameraHub instance = CameraHub._();
 
-  static bool get supported => Platform.isMacOS;
+  static bool get supported => Platform.isMacOS || Platform.isWindows;
+
+  /// Windows: the camera_windows camera now open (its id is also the texture id).
+  int? _winCamera;
+  StreamSubscription<cam.CameraInitializedEvent>? _winReady;
+  StreamSubscription<cam.CameraErrorEvent>? _winError;
 
   /// The camera running now ('' = the Mac's default camera).
   String? device;
@@ -32,6 +39,14 @@ class CameraHub extends ChangeNotifier {
   /// Cameras and capture cards on this Mac.
   static Future<List<CameraSource>> list() async {
     if (!supported) return const [];
+    if (Platform.isWindows) {
+      try {
+        final cams = await cam.CameraPlatform.instance.availableCameras();
+        return [for (final c in cams) CameraSource(c.name, _windowsName(c.name))];
+      } catch (_) {
+        return const [];
+      }
+    }
     try {
       final devices = await CameraMacOS.instance.listDevices(deviceType: CameraMacOSDeviceType.video);
       return [for (final d in devices) CameraSource(d.deviceId, (d.localizedName ?? '').isEmpty ? 'Camera' : d.localizedName!)];
@@ -48,6 +63,7 @@ class CameraHub extends ChangeNotifier {
     starting = true;
     error = '';
     notifyListeners();
+    if (Platform.isWindows) return _wantWindows(id);
     try {
       CrashLog.note('Camera start');
       final args = await CameraMacOS.instance.initialize(
@@ -71,6 +87,68 @@ class CameraHub extends ChangeNotifier {
     }
     starting = false;
     notifyListeners();
+  }
+
+  /// Windows names cameras like "Logitech BRIO <\\?\usb#vid_046d…>": the part before the path.
+  static String _windowsName(String n) {
+    final cut = n.indexOf(' <');
+    final s = (cut > 0 ? n.substring(0, cut) : n).trim();
+    return s.isEmpty ? 'Camera' : s;
+  }
+
+  Future<void> _wantWindows(String id) async {
+    final p = cam.CameraPlatform.instance;
+    try {
+      CrashLog.note('Camera start (Windows)');
+      await _closeWindows();
+      final cams = await p.availableCameras();
+      if (cams.isEmpty) throw StateError('No camera found');
+      final desc = id.isEmpty ? cams.first : cams.firstWhere((c) => c.name == id, orElse: () => cams.first);
+      final cameraId = await p.createCameraWithSettings(desc, const cam.MediaSettings(resolutionPreset: cam.ResolutionPreset.max));
+      if (device != id) {
+        await p.dispose(cameraId);
+        return;
+      }
+      _winCamera = cameraId;
+      final ready = Completer<void>();
+      _winReady = p.onCameraInitialized(cameraId).listen((e) {
+        if (e.previewWidth > 0 && e.previewHeight > 0) size = Size(e.previewWidth, e.previewHeight);
+        if (!ready.isCompleted) ready.complete();
+      });
+      _winError = p.onCameraError(cameraId).listen((e) {
+        error = 'The camera stopped: ${e.description}';
+        textureId = null;
+        notifyListeners();
+      });
+      await p.initializeCamera(cameraId);
+      await ready.future.timeout(const Duration(seconds: 8), onTimeout: () {});
+      if (device != id) return;
+      textureId = cameraId;
+    } catch (e) {
+      if (device == id) {
+        textureId = null;
+        error = '$e'.toLowerCase().contains('access') || '$e'.contains('ermission')
+            ? 'Allow the camera: Windows Settings › Privacy & security › Camera'
+            : 'The camera did not start: $e';
+      }
+    }
+    starting = false;
+    notifyListeners();
+  }
+
+  Future<void> _closeWindows() async {
+    await _winReady?.cancel();
+    await _winError?.cancel();
+    _winReady = null;
+    _winError = null;
+    final c = _winCamera;
+    _winCamera = null;
+    textureId = null;
+    if (c != null) {
+      try {
+        await cam.CameraPlatform.instance.dispose(c);
+      } catch (_) {}
+    }
   }
 }
 
@@ -142,7 +220,7 @@ class _CameraFeedState extends State<CameraFeed> {
   @override
   Widget build(BuildContext context) {
     if (widget.thumbnail) return _placeholder('Live camera');
-    if (!CameraHub.supported) return _placeholder('Live cameras work on macOS');
+    if (!CameraHub.supported) return _placeholder('Live cameras work on Mac and Windows');
     final id = hub.textureId;
     if (hub.device != widget.device) return _placeholder('Another camera is showing in this window');
     if (id == null) return _placeholder(hub.error.isNotEmpty ? hub.error : 'Starting the camera…');

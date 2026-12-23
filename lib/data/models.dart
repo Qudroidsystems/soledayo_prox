@@ -333,7 +333,7 @@ class SlideData {
   /// A picture or video filling the screen (file name in the media folder, or "pres_…/page-001.png").
   final String media;
 
-  /// 'image' | 'video' | '' (words only).
+  /// 'image' | 'video' | 'web' (a web page; media is its address) | 'mtpl' (a motion template) | '' (words only).
   final String mediaType;
 
   bool get isVideo => mediaType == 'video';
@@ -411,6 +411,24 @@ class ScheduleItem {
         title: name,
         subtitle: type == 'video' ? 'Video' : 'Picture',
         slides: [SlideData(group: name, text: '', media: file, mediaType: type)],
+      );
+
+  /// A web page shown live (a giving page, a website): [url] may end in "#xpro-zoom=125".
+  factory ScheduleItem.web({required String name, required String url}) => ScheduleItem(
+        id: newId(),
+        kind: ScheduleKind.media,
+        title: name,
+        subtitle: 'Web page',
+        slides: [SlideData(group: name, text: '', media: url, mediaType: 'web')],
+      );
+
+  /// An animated screen ("Welcome to church", "Offering time"): [media] is a MotionSpec's "mtpl:…".
+  factory ScheduleItem.motion({required String name, required String media}) => ScheduleItem(
+        id: newId(),
+        kind: ScheduleKind.media,
+        title: name,
+        subtitle: 'Motion template',
+        slides: [SlideData(group: name, text: '', media: media, mediaType: 'mtpl')],
       );
 
   /// An imported PowerPoint / PDF: one picture per page.

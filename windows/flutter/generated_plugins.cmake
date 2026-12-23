@@ -3,6 +3,7 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  camera_windows
   desktop_drop
   flutter_tts
   media_kit_libs_windows_video
@@ -11,6 +12,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   record_windows
   screen_retriever_windows
   speech_to_text_windows
+  webview_windows
   window_manager
 )
 
