@@ -28,7 +28,8 @@ enum LicenseKind {
 /// What this copy of SoleXpro may do, as the operator sees it.
 class LicenseStatus {
   const LicenseStatus(this.kind,
-      {this.daysLeft = 0, this.licensee = '', this.planName = '', this.key = '', this.seats = 0, this.updatesUntil = '', this.needsCheck = false, this.note = ''});
+      {this.daysLeft = 0, this.licensee = '', this.planName = '', this.key = '', this.seats = 0, this.updatesUntil = '', this.needsCheck = false, this.note = '',
+      this.features = const ['*']});
 
   final LicenseKind kind;
   final int daysLeft; // trial days left
@@ -39,6 +40,10 @@ class LicenseStatus {
   final String updatesUntil; // yyyy-mm-dd
   final bool needsCheck; // licensed, but past its check-in date (works on until valid_until)
   final String note;
+
+  /// What the licence unlocks: ['*'] for everything (pay-once plans, trials, developer builds), or the
+  /// monthly plan's features ("core", …) as the website signs them into the token.
+  final List<String> features;
 
   /// What the screens show: '' none, 'trial' a small corner mark, 'expired' a large mark.
   String get watermark => switch (kind) {
@@ -80,6 +85,13 @@ class LicenseToken {
 
   static int _int(Object? v) => v is num ? v.toInt() : 0;
 
+  /// The token's "features": a list of names, or missing / empty for everything.
+  static List<String> featuresOf(Object? v) {
+    if (v is! List) return const ['*'];
+    final list = [for (final x in v) '$x'.trim()].where((x) => x.isNotEmpty).toList();
+    return list.isEmpty ? const ['*'] : list;
+  }
+
   /// This app on the licence website ('timer' is SOLEDAYO X, sold separately).
   static const String product = 'xpro';
 
@@ -98,6 +110,7 @@ class LicenseToken {
         updatesUntil: '${p['updates_until'] ?? ''}',
         needsCheck: now >= _int(p['check_by']),
         note: now < until ? '' : 'SoleXpro has not reached the internet for a long time. Connect once to confirm the licence.',
+        features: featuresOf(p['features']),
       );
       return s;
     }

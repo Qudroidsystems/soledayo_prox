@@ -81,4 +81,10 @@ void main() {
     final s = LiveState.fromJson(const LiveState(watermark: 'expired').toJson());
     expect(s.watermark, 'expired');
   });
+
+  test('licence features: listed ones, or everything when the token has none', () {
+    expect(LicenseToken.featuresOf(['core', 'captions']), ['core', 'captions']);
+    expect(LicenseToken.featuresOf(null), ['*']);
+    expect(LicenseToken.featuresOf(const []), ['*']);
+  });
 }

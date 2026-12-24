@@ -201,6 +201,8 @@ Future<void> main(List<String> args) async {
     // SOLEDAYO Connect: songs and announcements from phones, team chat, phones following the service, AI help.
     final connect = await Get.putAsync(() => ConnectHub().start(), permanent: true);
     // Working with other laptops and phones: found on the Wi-Fi, listed and controlled through the church server.
+    // Phones only offer what the licence unlocks.
+    PresenterCloud.features = () => LicenseService.to.status.value.features;
     await Get.putAsync(() => PresenterCloud().start(), permanent: true);
     final saveOnQuit = OutputService.to.beforeQuit;
     OutputService.to.beforeQuit = () {
