@@ -15,6 +15,7 @@ import '../../services/read_along.dart';
 import '../../widgets/animated_menu.dart';
 import '../../widgets/cockpit_widgets.dart';
 import 'studio_panels.dart';
+import 'speech_setup_dialog.dart';
 
 /// Live detection: listens to the sermon (or the singing) and shows the best match with how sure
 /// it is, every close match below it, and Greek or Hebrew words as word studies.
@@ -216,6 +217,14 @@ class _DetectPanelState extends State<DetectPanel> {
           ),
           const Spacer(),
           Tooltip(
+            message: 'Live scripture setup: speech engine, microphone, gain, what verses do, words to expect',
+            child: IconButton(
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.tune_rounded, size: 18, color: k.muted),
+              onPressed: () => SpeechSetupDialog.open(context),
+            ),
+          ),
+          Tooltip(
             message: 'Clear the matches',
             child: IconButton(visualDensity: VisualDensity.compact, icon: Icon(Icons.clear_all_rounded, size: 18, color: k.muted), onPressed: l.clear),
           ),
@@ -351,6 +360,11 @@ class _DetectPanelState extends State<DetectPanel> {
                 : Padding(padding: const EdgeInsets.only(top: 6), child: Text(l.error.value!, style: TextStyle(color: k.red, fontSize: 12))),
           ),
         ),
+        if (on && l.onComputer.value)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('No internet: listening on this computer until Deepgram is back', style: TextStyle(color: k.amber, fontSize: 12)),
+          ),
         if (on && l.heard.value.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 6),

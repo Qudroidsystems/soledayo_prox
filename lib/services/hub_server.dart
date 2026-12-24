@@ -75,6 +75,12 @@ class HubServer {
   /// Told about each file a second operator copied here (media name).
   static void Function(String rel)? onUploaded;
 
+  /// More listeners for copied files (several services may want to know).
+  static final List<void Function(String rel)> uploadListeners = [];
+
+  /// Other message types from apps that have said hello (e.g. 'social.sent' from SoleXpro Social).
+  static final Map<String, void Function(HubClient c, Map<String, dynamic> msg)> handlers = {};
+
   final int port;
 
   /// Current PIN for phones.
@@ -272,6 +278,9 @@ class HubServer {
       await part.rename(f.path);
       res.statusCode = HttpStatus.ok;
       onUploaded?.call(rel);
+      for (final l in uploadListeners) {
+        l(rel);
+      }
     } catch (_) {
       res.statusCode = HttpStatus.internalServerError;
     }
@@ -293,10 +302,11 @@ class HubServer {
         c.app = '${msg['app'] ?? ''}';
         c.version = '${msg['version'] ?? ''}';
         c.proto = (msg['proto'] as num?)?.toInt() ?? 0;
-        final needsPin = c.role == 'remote' || c.role == 'operator';
+        // SoleXpro Social sends pictures to the screens and gets the sermon's words: it needs the PIN too.
+        final needsPin = c.role == 'remote' || c.role == 'operator' || c.role == 'social';
         if (needsPin) {
           c.canControl = c.local || (msg['pin']?.toString() ?? '') == pin();
-          if (c.name.isEmpty) c.name = c.role == 'operator' ? 'Operator' : 'Phone';
+          if (c.name.isEmpty) c.name = switch (c.role) { 'operator' => 'Operator', 'social' => 'Social app', _ => 'Phone' };
         }
         if (c.role == 'operator') c.lane = (msg['lane'] as String?) ?? 'all';
         c.send(jsonEncode({'type': 'auth', 'ok': !needsPin || c.canControl, 'canControl': c.canControl, 'id': c.id, ...infoJson()}));
@@ -311,6 +321,9 @@ class HubServer {
         if (c.canControl) onCommand(msg, c);
       case 'ping':
         c.send('{"type":"pong"}');
+      default:
+        final h = handlers['${msg['type']}'];
+        if (h != null && (c.canControl || c.local)) h(c, msg);
     }
   }
 
@@ -346,7 +359,7 @@ class HubServer {
     final json = jsonEncode(msg);
     for (final c in _clients.values) {
       if (roles != null && !roles.contains(c.role)) continue;
-      if ((c.role == 'remote' || c.role == 'operator') && !c.canControl) continue;
+      if ((c.role == 'remote' || c.role == 'operator' || c.role == 'social') && !c.canControl) continue;
       c.send(json);
     }
   }

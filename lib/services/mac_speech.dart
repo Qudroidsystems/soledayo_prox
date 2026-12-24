@@ -34,18 +34,35 @@ class MacSpeech {
     }, onError: (_) {});
   }
 
-  Future<Map<String, String>> status() async {
-    final m = await _channel.invokeMethod<Map>('status');
+  /// Permissions, and 'onDevice' ('true'/'false'): whether this Mac can recognise [locale] offline.
+  Future<Map<String, String>> status({String locale = 'en-US'}) async {
+    final m = await _channel.invokeMethod<Map>('status', {'locale': locale});
     return {for (final e in (m ?? {}).entries) '${e.key}': '${e.value}'};
   }
 
   /// Asks for speech recognition and the microphone (the macOS prompts appear the first time).
   Future<bool> authorize() async => await _channel.invokeMethod<bool>('authorize') ?? false;
 
-  /// 'ok', or why listening could not start.
-  Future<String> start({String locale = 'en-US', bool onDevice = false}) async {
+  /// 'ok', or why listening could not start. [device]: an input's id (from the record package's
+  /// list, a Core Audio device UID); empty for the Mac's default input. [gainDb]: louder or quieter.
+  /// [words]: words to expect (Bible books, the church's own words).
+  Future<String> start({String locale = 'en-US', bool onDevice = false, String device = '', double gainDb = 0, List<String> words = const []}) async {
     _listen();
-    return await _channel.invokeMethod<String>('start', {'locale': locale, 'onDevice': onDevice}) ?? 'No answer from the speech recogniser.';
+    return await _channel.invokeMethod<String>('start', {
+          'locale': locale,
+          'onDevice': onDevice,
+          'device': device,
+          'gainDb': gainDb,
+          'words': words.take(100).toList(),
+        }) ??
+        'No answer from the speech recogniser.';
+  }
+
+  /// Changes the input gain while listening.
+  Future<void> setGain(double gainDb) async {
+    try {
+      await _channel.invokeMethod('gain', {'gainDb': gainDb});
+    } catch (_) {}
   }
 
   Future<void> stop() async {

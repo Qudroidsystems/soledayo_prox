@@ -8,6 +8,8 @@ import '../controllers/bible_style.dart';
 import '../controllers/presenter.dart';
 import '../data/models.dart';
 import '../data/scripture_matcher.dart';
+import 'read_aloud.dart';
+import 'speech_settings.dart';
 import 'verse_listener.dart';
 
 /// A verse about to go live by itself, waiting out the operator's delay.
@@ -234,6 +236,25 @@ class AiAssist extends GetxService {
     if (done != null) Presenter.to.say('Voice: $done');
   }
 
+  /// Auto-version switch: the preacher names a version ("John 3:16 in the NIV", "the Amplified
+  /// says"): the screens change to it, with the same verse. Works without voice commands.
+  DateTime _lastCue = DateTime.fromMillisecondsSinceEpoch(0);
+  void versionCue(String phrase, bool isFinal) {
+    if (!isFinal || !SpeechSettings.to.autoVersion.value) return;
+    final p = Presenter.to;
+    if (p.joinedToMain) return;
+    final abbr = SpeechSettings.versionCue(phrase, [for (final b in p.bibleVersions) (b.abbr, b.name)]);
+    if (abbr == null || p.bible.value?.translation.toUpperCase() == abbr.toUpperCase()) return;
+    final now = DateTime.now();
+    if (now.difference(_lastCue) < const Duration(seconds: 4)) return;
+    _lastCue = now;
+    final ref = p.liveVerse;
+    p.chooseBible(abbr).then((_) {
+      if (ref != null && p.liveItem.value?.kind == ScheduleKind.scripture) p.showVerse(ref, live: true);
+    });
+    p.say('Bible version $abbr (heard in the sermon)');
+  }
+
   /// Runs [t] when it is a command; returns what was done, or null.
   String? _command(String t) {
     final p = Presenter.to;
@@ -262,6 +283,16 @@ class AiAssist extends GetxService {
     if (is_(r'(?:show(?: the)? )?logo|show(?: the)? church logo')) {
       if (!p.logo.value) p.toggleLogo();
       return 'logo';
+    }
+    if (is_(r'(?:read|read out|read aloud|read out loud)(?: it| this| that| the verse| the passage| the scripture)?(?: aloud| out loud)?')) {
+      if (!ReadAloud.supported || p.currentSlide == null) return null;
+      ReadAloud.to.readLive();
+      return 'reading aloud';
+    }
+    if (is_(r'stop reading|stop(?: the)? reading(?: aloud)?|quiet')) {
+      if (!ReadAloud.to.speaking.value) return null;
+      ReadAloud.to.stop();
+      return 'stopped reading';
     }
     if (is_(r'go live|put it (?:up|live)|show it')) {
       if (p.showing.value == null) return null;

@@ -20,6 +20,7 @@ import 'services/media_store.dart';
 import 'services/output_service.dart';
 import 'services/verse_listener.dart';
 import 'services/live_captions.dart';
+import 'services/social_link.dart';
 import 'services/live_stream.dart';
 import 'services/band_view.dart';
 import 'services/hardware_control.dart';
@@ -105,10 +106,12 @@ Future<void> main(List<String> args) async {
     listener.onPhrase = (words, isFinal) {
       ReadAlong.to.heard(words, isFinal);
       AiAssist.to.voice(words, isFinal); // "next slide", "switch to NIV", "show song Way Maker"
+      AiAssist.to.versionCue(words, isFinal); // "John 3:16 in the NIV": the screens switch version
       SermonPoints.to.heard(words, isFinal); // "number one…", "write this down…"
     };
     Presenter.to.followReading();
     listener.onScreen = () => Presenter.to.liveVerse;
+    listener.versions = () => [for (final b in Presenter.to.bibleVersions) b.abbr];
     // "Underline the word grace", "make love one another bold", "clear the underlines".
     listener.onMark = (style, words) => Emphasis.to.mark(words, style, Presenter.to.currentSlide?.text ?? '');
     listener.onClearMarks = () => Emphasis.to.clear();
@@ -195,6 +198,7 @@ Future<void> main(List<String> args) async {
     BandView.to.watch(); // musicians' view at /band
     LiveStream.to.watch(); // livestream lower-third settings
     LiveCaptions.to.watch(); // live captions and translation (screens, /captions, phones)
+    SocialLink.to.watch(); // SoleXpro Social: moments, speaker, screen pictures, graphics into the loop
     await Get.putAsync(() => Recorder().start(), permanent: true); // recording the live output
     if (Store.ndiOn) unawaited(OutputService.to.open(OutputKind.ndi)); // NDI was on last time
 

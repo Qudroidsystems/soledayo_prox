@@ -10,6 +10,7 @@ import '../../core/storage.dart';
 import '../../services/deepgram_transcriber.dart';
 import '../../services/verse_listener.dart';
 import '../../services/whisper_transcriber.dart';
+import 'speech_setup_dialog.dart';
 
 /// Settings › Transcription: the computer's own speech recognition, Whisper (offline, on this computer)
 /// or Deepgram (cloud); the API key or model, the language and which input to listen to.
@@ -227,6 +228,12 @@ class _TranscriptionSettingsState extends State<TranscriptionSettings> {
               style: TextStyle(color: k.muted, fontSize: 11),
             ),
           ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: () => SpeechSetupDialog.open(context),
+          icon: const Icon(Icons.tune_rounded, size: 16),
+          label: const Text('Live scripture setup…'),
+        ),
       ]);
     });
   }

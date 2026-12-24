@@ -42,7 +42,11 @@ class CardSpec {
     this.qrCaption = '',
     this.rows = const [],
     this.footer = '',
+    this.full = false,
   });
+
+  /// [picture] is a finished graphic (from SoleXpro Social, a designer): shown as it is, full screen.
+  final bool full;
 
   /// Small label above the title: "ANNOUNCEMENT", "HAPPY BIRTHDAY", "GIVING".
   final String kicker;
@@ -71,6 +75,7 @@ class CardPainter {
 
   /// Draws [spec] and saves it as cards/[name].png. Returns the media name ("cards/….png").
   static Future<String> save(CardSpec spec, String name) async {
+    if (spec.full && spec.picture.isNotEmpty) return spec.picture;
     final bytes = await render(spec);
     await MediaStore.init();
     final clean = name.replaceAll(RegExp(r'[^\w\-]'), '_');

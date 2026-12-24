@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:record/record.dart';
 import 'crash_log.dart';
+import 'speech_settings.dart';
 
 /// Streams the microphone (or a sound-desk input) to Deepgram and gets the words back as they
 /// are spoken: interim words first, then the finished phrase.
@@ -13,7 +14,10 @@ import 'crash_log.dart';
 /// Needs a Deepgram API key (Settings › Transcription). Audio goes to Deepgram's servers only
 /// while listening.
 class DeepgramTranscriber {
-  DeepgramTranscriber({required this.onWords, required this.onError, this.onLevel, this.onClosed});
+  DeepgramTranscriber({required this.onWords, required this.onError, this.onLevel, this.onClosed, this.gainDb});
+
+  /// Input gain in dB, read for every piece of audio (so the slider works while listening).
+  final double Function()? gainDb;
 
   /// The phrase so far, and whether Deepgram has finished it.
   final void Function(String words, bool isFinal) onWords;
@@ -45,12 +49,33 @@ class DeepgramTranscriber {
     }
   }
 
-  static Uri url({required String model, required String language}) => Uri.parse(
-        'wss://api.deepgram.com/v1/listen?model=${Uri.encodeComponent(model)}&language=${Uri.encodeComponent(language)}'
-        '&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&smart_format=true&punctuate=true&endpointing=300',
-      );
+  /// [boost]: words to listen out for (Bible books, the church's own words): Nova-3 takes them as
+  /// key terms, Nova-2 as keywords.
+  static Uri url({required String model, required String language, List<String> boost = const []}) {
+    final extra = StringBuffer();
+    var tokens = 0;
+    for (final w in boost) {
+      final t = w.trim();
+      if (t.isEmpty) continue;
+      tokens += t.split(RegExp(r'\s+')).length * 2; // about two tokens a word; Deepgram allows 500
+      if (tokens > 420) break;
+      if (model.startsWith('nova-3')) {
+        extra.write('&keyterm=${Uri.encodeQueryComponent(t)}');
+      } else if (!t.contains(' ')) {
+        extra.write('&keywords=${Uri.encodeQueryComponent(t)}:2');
+      }
+    }
+    return Uri.parse(
+      'wss://api.deepgram.com/v1/listen?model=${Uri.encodeComponent(model)}&language=${Uri.encodeComponent(language)}'
+      '&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&smart_format=true&punctuate=true&endpointing=300$extra',
+    );
+  }
 
-  Future<void> start({required String apiKey, String model = 'nova-3', String language = 'en', String deviceId = ''}) async {
+  /// Whether the last [start] failed to reach Deepgram at all (no internet), rather than the key being refused.
+  bool unreachable = false;
+
+  Future<void> start({required String apiKey, String model = 'nova-3', String language = 'en', String deviceId = '', List<String> boost = const []}) async {
+    unreachable = false;
     _stopping = false;
     if (apiKey.trim().isEmpty) {
       onError('Add your Deepgram API key in Settings › Transcription.');
@@ -61,10 +86,11 @@ class DeepgramTranscriber {
       return;
     }
     try {
-      _ws = await WebSocket.connect(url(model: model, language: language).toString(), headers: {'Authorization': 'Token ${apiKey.trim()}'})
+      _ws = await WebSocket.connect(url(model: model, language: language, boost: boost).toString(), headers: {'Authorization': 'Token ${apiKey.trim()}'})
           .timeout(const Duration(seconds: 10));
     } catch (e) {
       final s = '$e';
+      unreachable = !(s.contains('401') || s.contains('403'));
       onError(s.contains('401') || s.contains('403')
           ? 'Deepgram refused the API key. Check it in Settings › Transcription.'
           : 'Could not reach Deepgram: check the internet connection ($s).');
@@ -82,12 +108,13 @@ class DeepgramTranscriber {
     final stream = await _rec.startStream(RecordConfig(encoder: AudioEncoder.pcm16bits, sampleRate: 16000, numChannels: 1, device: device));
     _audio = stream.listen((chunk) {
       final ws = _ws;
-      if (ws != null && ws.readyState == WebSocket.open) ws.add(chunk);
+      final g = gainDb?.call() ?? 0;
+      if (ws != null && ws.readyState == WebSocket.open) ws.add(g.abs() < 0.05 ? chunk : SpeechSettings.applyGain(chunk, g));
     });
     if (onLevel != null) {
       _amp = _rec.onAmplitudeChanged(const Duration(milliseconds: 100)).listen((a) {
         // dBFS (-60 quiet … 0 loud) → 0–1.
-        onLevel!(((a.current + 60) / 60).clamp(0.0, 1.0));
+        onLevel!(((a.current + (gainDb?.call() ?? 0) + 60) / 60).clamp(0.0, 1.0));
       });
     }
     // Deepgram closes a quiet connection after about 10 seconds without audio.

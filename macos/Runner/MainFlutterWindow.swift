@@ -1,4 +1,6 @@
 import AVFoundation
+import AudioToolbox
+import CoreAudio
 import Cocoa
 import FlutterMacOS
 import Speech
@@ -34,6 +36,8 @@ final class SoleSpeech: NSObject, FlutterStreamHandler {
   private var task: SFSpeechRecognitionTask?
   private var recognizer: SFSpeechRecognizer?
   private var lastLevel = Date.distantPast
+  /// Input gain as a multiplier (1 = as it comes). Read by the audio tap.
+  private var gain: Float = 1
   /// Bumped on every start and stop, so answers from a cancelled recognition are ignored.
   private var session = 0
 
@@ -65,15 +69,26 @@ final class SoleSpeech: NSObject, FlutterStreamHandler {
   private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
     switch call.method {
     case "status":
+      let args = call.arguments as? [String: Any] ?? [:]
+      let locale = args["locale"] as? String ?? "en-US"
+      let offline = SFSpeechRecognizer(locale: Locale(identifier: locale))?.supportsOnDeviceRecognition ?? false
       result(["speech": SoleSpeech.name(SFSpeechRecognizer.authorizationStatus()),
-              "microphone": SoleSpeech.name(AVCaptureDevice.authorizationStatus(for: .audio))])
+              "microphone": SoleSpeech.name(AVCaptureDevice.authorizationStatus(for: .audio)),
+              "onDevice": offline ? "true" : "false"])
+    case "gain":
+      let args = call.arguments as? [String: Any] ?? [:]
+      gain = SoleSpeech.linear(args["gainDb"] as? Double ?? 0)
+      result(true)
     case "authorize":
       authorize { ok in DispatchQueue.main.async { result(ok) } }
     case "start":
       let args = call.arguments as? [String: Any] ?? [:]
       let locale = args["locale"] as? String ?? "en-US"
       let onDevice = args["onDevice"] as? Bool ?? false
-      DispatchQueue.main.async { result(self.start(locale: locale, onDevice: onDevice)) }
+      let device = args["device"] as? String ?? ""
+      let words = args["words"] as? [String] ?? []
+      gain = SoleSpeech.linear(args["gainDb"] as? Double ?? 0)
+      DispatchQueue.main.async { result(self.start(locale: locale, onDevice: onDevice, device: device, words: words)) }
     case "stop":
       DispatchQueue.main.async {
         self.stop()
@@ -138,7 +153,7 @@ final class SoleSpeech: NSObject, FlutterStreamHandler {
   // MARK: listening
 
   /// Returns "ok", or why it could not start.
-  private func start(locale: String, onDevice: Bool) -> String {
+  private func start(locale: String, onDevice: Bool, device: String = "", words: [String] = []) -> String {
     stop()
     session += 1
     let mine = session
@@ -152,6 +167,13 @@ final class SoleSpeech: NSObject, FlutterStreamHandler {
 
     let engine = AVAudioEngine()
     let input = engine.inputNode
+    // A chosen input (USB interface, sound-desk feed) instead of the Mac's default; the default when it is gone.
+    if !device.isEmpty, let id = SoleSpeech.deviceID(uid: device), let unit = input.audioUnit {
+      var dev = id
+      let status = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+                                        &dev, UInt32(MemoryLayout<AudioDeviceID>.size))
+      if status != noErr { NSLog("SoleSpeech: could not choose input \(device): \(status)") }
+    }
     let format = input.outputFormat(forBus: 0)
     guard format.sampleRate > 0, format.channelCount > 0 else {
       return "No microphone input was found. Check Sound › Input in System Settings."
@@ -161,9 +183,17 @@ final class SoleSpeech: NSObject, FlutterStreamHandler {
     req.shouldReportPartialResults = true
     if onDevice && rec.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
     if #available(macOS 13.0, *) { req.addsPunctuation = true }
+    if !words.isEmpty { req.contextualStrings = Array(words.prefix(100)) }
     request = req
 
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+      if let g = self?.gain, g != 1, let data = buffer.floatChannelData {
+        let n = Int(buffer.frameLength)
+        for c in 0..<Int(buffer.format.channelCount) {
+          let p = data[c]
+          for i in 0..<n { p[i] = max(-1, min(1, p[i] * g)) }
+        }
+      }
       req.append(buffer)
       self?.level(buffer)
     }
@@ -198,6 +228,31 @@ final class SoleSpeech: NSObject, FlutterStreamHandler {
         stop()
         send(["type": "status", "value": "done"])
       }
+  }
+
+  private static func linear(_ db: Double) -> Float {
+    return Float(pow(10.0, max(-12, min(24, db)) / 20.0))
+  }
+
+  /// The Core Audio device with this UID (the id the record package lists inputs by).
+  private static func deviceID(uid: String) -> AudioDeviceID? {
+    var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
+                                             mScope: kAudioObjectPropertyScopeGlobal, mElement: 0)
+    var size: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr, size > 0 else { return nil }
+    var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+    guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &ids) == noErr else { return nil }
+    for id in ids {
+      var uidAddress = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceUID,
+                                                  mScope: kAudioObjectPropertyScopeGlobal, mElement: 0)
+      var name: Unmanaged<CFString>?
+      var nameSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+      if AudioObjectGetPropertyData(id, &uidAddress, 0, nil, &nameSize, &name) == noErr,
+         let value = name?.takeRetainedValue() as String?, value == uid {
+        return id
+      }
+    }
+    return nil
   }
 
   private func level(_ buffer: AVAudioPCMBuffer) {
